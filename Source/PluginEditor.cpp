@@ -4,127 +4,106 @@
 
 namespace
 {
-    // Width of a (possibly kerned) string, via GlyphArrangement — the JUCE 8
-    // replacement for the deprecated Font::getStringWidthFloat.
-    float textWidth (const juce::Font& font, const juce::String& text)
+    namespace Draw  = Zanders::Draw;
+    namespace Fonts = Zanders::Fonts;
+
+    /** Speed the tape would have at normalised wind-down position u, for the
+        given curve: speedShape(u) = (1 - u) ^ (1 + curve * 4). */
+    float speedShape (float u, float curve)
     {
-        juce::GlyphArrangement ga;
-        ga.addLineOfText (font, text, 0.0f, 0.0f);
-        return ga.getBoundingBox (0, -1, true).getWidth();
+        return std::pow (1.0f - juce::jlimit (0.0f, 1.0f, u), 1.0f + curve * 4.0f);
     }
 
-    // Horizontal 4-stop spectrum gradient (cyan -> violet -> pink -> amber)
-    // spanning a rectangle's width.
-    juce::ColourGradient spectrumGradient (juce::Rectangle<float> r)
+    /** Curve read-out: "LINEAR" / "EXP" / "EXP N.N". */
+    juce::String curveLabel (float curve)
     {
-        juce::ColourGradient g (tape::cyan, r.getX(), r.getCentreY(),
-                                tape::amber, r.getRight(), r.getCentreY(), false);
-        g.addColour (1.0 / 3.0, tape::violet);
-        g.addColour (2.0 / 3.0, tape::pink);
-        return g;
+        if (curve < 0.12f) return "LINEAR";
+        if (curve > 0.88f) return "EXP";
+        return "EXP " + juce::String (1.0f + curve * 4.0f, 1);
     }
 
-    // Rounded only on the top two corners (histogram bars).
-    void fillTopRounded (const juce::Graphics& g, juce::Rectangle<float> r, float corner)
+    /** Time value -> "NNN ms" or "N.NN s" (>= 1000 ms). */
+    juce::String formatMs (float ms)
     {
-        corner = juce::jlimit (0.0f, juce::jmin (r.getWidth(), r.getHeight()) * 0.5f, corner);
-        juce::Path p;
-        p.addRoundedRectangle (r.getX(), r.getY(), r.getWidth(), r.getHeight(),
-                               corner, corner, true, true, false, false);
-        g.fillPath (p);
+        if (ms >= 1000.0f) return juce::String (ms / 1000.0f, 2) + " s";
+        return juce::String (juce::roundToInt (ms)) + " ms";
+    }
+
+    /** A signal LED's brightness for how strongly its signal is working
+        (Zanders LEDStrip): 0 when off, else 0.2 + 1.6 x intensity, capped at 1. */
+    float ledLevel (bool on, float intensity)
+    {
+        return on ? juce::jmin (1.0f, 0.2f + 1.6f * juce::jlimit (0.0f, 1.0f, intensity)) : 0.0f;
+    }
+
+    /** A key's legend with its lamp in front, centred on the key. */
+    void drawKeyFace (juce::Graphics& g, juce::Rectangle<float> key, const juce::String& text, juce::Font font,
+                      juce::Point<float> lampSize, bool lampOn, bool enabled, const Zanders::Theme& t, float s)
+    {
+        const float gap  = 6.0f * s;
+        const float tw   = Fonts::width (font, text);
+        const float left = key.getCentreX() - (lampSize.x + gap + tw) * 0.5f;
+        const float cy   = key.getCentreY();
+
+        Draw::keyLamp (g, { left, cy - lampSize.y * 0.5f, lampSize.x, lampSize.y }, lampOn, t, s);
+
+        g.setFont (font);
+        g.setColour (enabled ? t.keyLegend : t.keyLegend.withMultipliedAlpha (0.45f));
+        g.drawText (text, juce::Rectangle (left + lampSize.x + gap, key.getY(), tw + 2.0f * s, key.getHeight()),
+                    juce::Justification::centredLeft, false);
     }
 }
 
 // ===========================================================================
-// Custom buttons
+// Keys
 // ===========================================================================
-void StopButton::paintButton (juce::Graphics& g, bool, bool shouldDrawDown)
+void StopButton::paintButton (juce::Graphics& g, bool shouldDrawHighlighted, bool shouldDrawDown)
 {
-    auto b = getLocalBounds().toFloat();
-    const float s      = b.getHeight() / 48.0f;
-    const float radius = 12.0f * s;
-    const bool  on     = getToggleState();
+    const auto& t = Zanders::theme();
+    const auto  b = getLocalBounds().toFloat();
+    const float s = b.getHeight() / 28.0f;
+    const bool  on = getToggleState();
+    const bool  latched = on || shouldDrawDown;   // the key stays in while the tape is stopping
 
-    // Engaged: soft red halo behind the button (0 0 22px glow, faked with layers).
-    if (on)
-        for (int i = 4; i >= 1; --i)
+    const auto key = b.reduced (0.5f * s, 0.0f).withTrimmedBottom (2.0f * s);
+    Draw::key (g, key, latched, t, s);
+    if (shouldDrawHighlighted && ! latched)
+    {
+        g.setColour (juce::Colours::white.withAlpha (0.05f));
+        g.fillRoundedRectangle (key, 3.0f * s);
+    }
+
+    drawKeyFace (g, key, on ? "STOPPING" : "STOP", Fonts::legend (13.0f * s, false, 0.16f),
+                 { 10.0f * s, 3.0f * s }, on, isEnabled(), t, s);
+}
+
+void ReturnToggle::paintButton (juce::Graphics& g, bool shouldDrawHighlighted, bool)
+{
+    const auto& t = Zanders::theme();
+    const auto  b = getLocalBounds().toFloat();
+    const float s = b.getHeight() / 20.0f;   // 18 px keys plus room for their shadow
+    const bool  snap = getToggleState();      // true == Snap
+
+    const float gap = 8.0f * s;
+    const float w   = (b.getWidth() - gap) * 0.5f;
+    const std::array<juce::Rectangle<float>, 2> keys {{
+        { b.getX(),           b.getY(), w, 18.0f * s },
+        { b.getX() + w + gap, b.getY(), w, 18.0f * s }
+    }};
+    const std::array<const char*, 2> names {{ "SPIN UP", "SNAP" }};
+
+    for (size_t i = 0; i < 2; ++i)
+    {
+        const bool active = (i == 1) == snap;
+        Draw::key (g, keys[i], active, t, s);
+        if (shouldDrawHighlighted && ! active)
         {
-            g.setColour (juce::Colour (0xffff5050).withAlpha (0.10f));
-            g.fillRoundedRectangle (b.expanded ((float) i * 2.0f * s), radius + (float) i * 2.0f * s);
+            g.setColour (juce::Colours::white.withAlpha (0.05f));
+            g.fillRoundedRectangle (keys[i], 3.0f * s);
         }
-
-    // Body.
-    if (on)
-        g.setGradientFill (juce::ColourGradient (tape::stopRedTop, b.getCentreX(), b.getY(),
-                                                 tape::stopRedBot, b.getCentreX(), b.getBottom(), false));
-    else
-        g.setColour (tape::whiteAlpha (0.06f));
-    g.fillRoundedRectangle (b, radius);
-
-    if (shouldDrawDown)
-    {
-        g.setColour (juce::Colours::black.withAlpha (0.12f));
-        g.fillRoundedRectangle (b, radius);
+        drawKeyFace (g, keys[i], names[i], Fonts::legend (11.0f * s, false, 0.14f),
+                     { 8.0f * s, 3.0f * s }, active, isEnabled(), t, s);
     }
-
-    // Border.
-    g.setColour (on ? juce::Colour::fromFloatRGBA (1.0f, 0.47f, 0.47f, 0.6f) : tape::whiteAlpha (0.12f));
-    g.drawRoundedRectangle (b.reduced (0.5f), radius, juce::jmax (1.0f, s));
-
-    // Inset top highlight (box-shadow inset 0 1px 0 rgba(255,255,255, .3/.06)).
-    {
-        const float t = juce::jmax (1.0f, s);
-        g.setColour (tape::whiteAlpha (on ? 0.30f : 0.06f));
-        g.fillRect (juce::Rectangle<float> (b.getX() + radius, b.getY() + t, b.getWidth() - 2.0f * radius, t));
-    }
-
-    // Centred [dot] [gap] [label] block.
-    const juce::Colour fg    = on ? juce::Colours::white : tape::textStrong;
-    const juce::String label = on ? "STOPPING" : "STOP";
-    auto font = fonts.bold (14.0f * s).withExtraKerningFactor (0.16f);
-    const float textW = textWidth (font, label);
-
-    const float dot = 9.0f * s;
-    const float gap = 9.0f * s;
-    const float x0  = b.getCentreX() - (dot + gap + textW) * 0.5f;
-    const float cy  = b.getCentreY();
-
-    auto dotRect = juce::Rectangle<float> (x0, cy - dot * 0.5f, dot, dot);
-    const juce::Colour glow = on ? juce::Colours::white : juce::Colour (0xffff5050);
-    g.setColour (glow.withAlpha (0.5f));
-    g.fillRoundedRectangle (dotRect.expanded (2.0f * s), 3.0f * s);
-    g.setColour (fg);
-    g.fillRoundedRectangle (dotRect, 2.0f * s);
-
-    g.setFont (font);
-    g.drawText (label, juce::Rectangle<float> (x0 + dot + gap, b.getY(), textW + 4.0f * s, b.getHeight()).toNearestInt(),
-                juce::Justification::centredLeft, false);
-}
-
-void ReturnToggle::paintButton (juce::Graphics& g, bool, bool)
-{
-    auto b = getLocalBounds().toFloat();
-    const float radius = b.getHeight() * 0.5f;
-    const bool  snap   = getToggleState(); // true == Snap
-
-    g.setColour (tape::whiteAlpha (0.05f));
-    g.fillRoundedRectangle (b, radius);
-    g.setColour (tape::hairline);
-    g.drawRoundedRectangle (b.reduced (0.5f), radius, 1.0f);
-
-    auto left   = b.withWidth (b.getWidth() * 0.5f);
-    auto right  = left.translated (b.getWidth() * 0.5f, 0.0f);
-    auto active = snap ? right : left;
-
-    g.setColour (tape::badgeBlue.withAlpha (0.16f));
-    g.fillRoundedRectangle (active.reduced (2.0f), radius - 2.0f);
-
-    auto font = fonts.semi (b.getHeight() * 0.42f).withExtraKerningFactor (0.08f);
-    g.setFont (font);
-    g.setColour (snap ? tape::textDimmer : tape::badgeBlue);
-    g.drawText ("SPIN UP", left.toNearestInt(),  juce::Justification::centred, false);
-    g.setColour (snap ? tape::badgeBlue : tape::textDimmer);
-    g.drawText ("SNAP",    right.toNearestInt(), juce::Justification::centred, false);
 }
 
 // ===========================================================================
@@ -133,20 +112,24 @@ void ReturnToggle::paintButton (juce::Graphics& g, bool, bool)
 TapeStopAudioProcessorEditor::TapeStopAudioProcessorEditor (TapeStopAudioProcessor& p)
     : juce::AudioProcessorEditor (&p), processorRef (p)
 {
-    auto setupSlider = [this] (juce::Slider& sl, juce::Colour from, juce::Colour to)
+    // Another Zanders plug-in may have changed the theme since this one last looked.
+    Zanders::ThemeManager::get().reloadSavedMode();
+    Zanders::ThemeManager::get().addListener (this);
+    setLookAndFeel (&lnf);
+
+    auto setupFader = [this] (juce::Slider& sl, const juce::String& tip)
     {
         sl.setSliderStyle (juce::Slider::LinearHorizontal);
         sl.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-        sl.getProperties().set (TapeStopLookAndFeel::gradStartId, (juce::int64) from.getARGB());
-        sl.getProperties().set (TapeStopLookAndFeel::gradEndId,   (juce::int64) to.getARGB());
-        sl.setLookAndFeel (&lnf);
+        sl.setTooltip (tip);
         addAndMakeVisible (sl);
     };
 
-    setupSlider (stopTimeSlider,  tape::cyan, tape::violet);
-    setupSlider (startTimeSlider, tape::cyan, tape::violet);
-    setupSlider (curveSlider,     tape::pink, tape::amber);
+    setupFader (stopTimeSlider,  "Stop time: how long the tape takes to wind down.");
+    setupFader (startTimeSlider, "Start time: how long the tape takes to spin back up.");
+    setupFader (curveSlider,     "Curve: linear, or exponential (a fast drop and a long linger).");
 
+    addAndMakeVisible (themeSwitch);
     addAndMakeVisible (stopButton);
     addAndMakeVisible (returnToggle);
 
@@ -157,8 +140,8 @@ TapeStopAudioProcessorEditor::TapeStopAudioProcessorEditor (TapeStopAudioProcess
     curveAttachment     = std::make_unique<APVTS::SliderAttachment> (processorRef.apvts, "curve",      curveSlider);
 
     setResizable (true, false);
-    setResizeLimits ((int) (designWidth  * 0.85f), (int) (designHeight * 0.85f),
-                     (int) (designWidth  * 1.6f),  (int) (designHeight * 1.6f));
+    setResizeLimits ((int) designWidth, (int) designHeight,
+                     (int) (designWidth * 2.0f), (int) (designHeight * 2.0f));
     if (auto* c = getConstrainer())
         c->setFixedAspectRatio ((double) designWidth / (double) designHeight);
 
@@ -171,9 +154,15 @@ TapeStopAudioProcessorEditor::TapeStopAudioProcessorEditor (TapeStopAudioProcess
 TapeStopAudioProcessorEditor::~TapeStopAudioProcessorEditor()
 {
     stopTimer();
-    stopTimeSlider.setLookAndFeel (nullptr);
-    startTimeSlider.setLookAndFeel (nullptr);
-    curveSlider.setLookAndFeel (nullptr);
+    if (auto* manager = Zanders::ThemeManager::getInstanceWithoutCreating())
+        manager->removeListener (this);
+    setLookAndFeel (nullptr);
+}
+
+void TapeStopAudioProcessorEditor::themeChanged()
+{
+    sendLookAndFeelChange();
+    repaint();
 }
 
 void TapeStopAudioProcessorEditor::timerCallback()
@@ -184,9 +173,16 @@ void TapeStopAudioProcessorEditor::timerCallback()
     dt = juce::jlimit (0.0, 0.05, dt);
 
     const float speed = juce::jlimit (0.0f, 1.0f, processorRef.getSpeed());
-    hubAngleDeg = std::fmod (hubAngleDeg + dt * 320.0 * speed, 360.0);
+    reelAngleDeg = std::fmod (reelAngleDeg + dt * 320.0 * speed, 360.0);
 
-    repaint();
+    // Only the parts that move: the reels, the LEDs, the meter and the
+    // fader read-outs (the faders repaint themselves).
+    const auto& L = layout;
+    const float pad = 4.0f * L.s;
+    repaint (L.transport.expanded (pad).getSmallestIntegerContainer());
+    repaint (L.strip.expanded (pad, 0.0f).getSmallestIntegerContainer());
+    repaint (L.meterLabel.getUnion (L.meter).expanded (pad).getSmallestIntegerContainer());
+    repaint (L.faderLabel[0].getUnion (L.faderLabel[2]).getSmallestIntegerContainer());
 }
 
 // --- Layout ----------------------------------------------------------------
@@ -198,77 +194,53 @@ TapeStopAudioProcessorEditor::computeLayout (float widthPx) const
     L.s = s;
     auto S = [s] (float v) { return v * s; };
 
-    const float W   = widthPx;
-    const float pad = S (26.0f);
-    const float cx0 = pad;
-    const float cw  = W - 2.0f * pad;
-    float y = pad;
+    const float x0 = S (26.0f);              // space-26 padding on every side
+    const float cw = widthPx - 2.0f * x0;    // 308 at 1x
+    float y = S (26.0f);
 
-    L.panel = { 0.0f, 0.0f, W, designHeight * s };
+    // Header (20): wordmark left, theme switch right.
+    L.header      = { x0, y, cw, S (20.0f) };
+    L.themeSwitch = { x0 + cw - S (41.0f), y + S (2.0f), S (41.0f), S (16.0f) };
+    y += S (20.0f) + S (14.0f);
 
-    // Header: title left, WIND-DOWN pill right (pill auto-sized to its text).
-    L.title = { cx0, y, cw, S (22.0f) };
+    // Tape-transport window (114).
+    L.transport  = { x0, y, cw, S (114.0f) };
+    L.reelRadius = S (43.0f);
+    L.reel[0]    = { L.transport.getX()     + S (78.0f), L.transport.getCentreY() + S (4.0f) };
+    L.reel[1]    = { L.transport.getRight() - S (78.0f), L.transport.getCentreY() + S (4.0f) };
+    y += S (114.0f) + S (16.0f);
+
+    // LED strip (40).
+    L.strip = { x0, y, cw, S (40.0f) };
+    y += S (40.0f) + S (16.0f);
+
+    // STOP key (28, including its shadow).
+    L.stopKey = { x0, y, cw, S (28.0f) };
+    y += S (28.0f) + S (8.0f);
+
+    // Return row: legend left, two keys right (2 x 70 + space-8).
     {
-        auto pf = fonts.semi (10.0f * s).withExtraKerningFactor (0.14f);
-        const float pillW = textWidth (pf, "WIND-DOWN") + S (22.0f);
-        const float pillH = S (18.0f);
-        L.pill = { cx0 + cw - pillW, y + (S (22.0f) - pillH) * 0.5f, pillW, pillH };
+        const float keysW = S (148.0f);
+        L.returnKeys  = { x0 + cw - keysW, y, keysW, S (20.0f) };
+        L.returnLabel = { x0, y, cw - keysW - S (8.0f), S (18.0f) };
     }
-    y += S (22.0f) + S (14.0f);
+    y += S (18.0f) + S (20.0f);
 
-    // Cassette + interior.
-    L.cassette = { cx0, y, cw, S (188.0f) };
+    // Slowdown curve as an LED meter: label row, window, axis.
+    L.meterLabel = { x0, y, cw, S (14.0f) };
+    L.meter      = { x0, y + S (20.0f), cw, S (76.0f) };
+    L.meterAxis  = { x0, L.meter.getBottom() + S (4.0f), cw, S (12.0f) };
+    y = L.meterAxis.getBottom() + S (20.0f);
+
+    // Engraved divider, then three faders side by side, space-22 apart.
+    L.dividerY = y;
+    y += S (2.0f) + S (20.0f);
+    const float colW = (cw - 2.0f * S (22.0f)) / 3.0f;
+    for (size_t i = 0; i < 3; ++i)
     {
-        const float innerL = L.cassette.getX() + S (16.0f);
-        const float innerT = L.cassette.getY() + S (14.0f);
-        const float innerW = cw - 2.0f * S (16.0f);
-
-        L.labelStrip  = { innerL + S (6.0f), innerT, innerW - 2.0f * S (6.0f), S (30.0f) };
-        L.spectrumBar = { L.labelStrip.getCentreX() - S (45.0f), L.labelStrip.getCentreY() - S (2.0f), S (90.0f), S (4.0f) };
-
-        const float winY = L.labelStrip.getBottom() + S (14.0f);
-        L.tapeWindow = { innerL + S (6.0f), winY, innerW - 2.0f * S (6.0f), S (96.0f) };
-
-        L.hubRadius = S (41.0f);
-        L.hub[0] = { L.tapeWindow.getX()     + S (66.0f), L.tapeWindow.getCentreY() };
-        L.hub[1] = { L.tapeWindow.getRight()  - S (66.0f), L.tapeWindow.getCentreY() };
-    }
-    y += S (188.0f) + S (18.0f);
-
-    // Tape-speed bar.
-    L.tapeBarLabel = { cx0, y, cw, S (13.0f) };
-    L.tapeBarTrack = { cx0, y + S (13.0f) + S (8.0f), cw, S (6.0f) };
-    y += S (13.0f) + S (8.0f) + S (6.0f) + S (18.0f);
-
-    // STOP button.
-    L.stopButton = { cx0, y, cw, S (48.0f) };
-    y += S (48.0f) + S (10.0f);
-
-    // Return row: "RETURN" left, segmented toggle right.
-    {
-        const float togW = S (132.0f);
-        const float togH = S (20.0f);
-        L.returnToggle = { cx0 + cw - togW, y, togW, togH };
-        L.returnLabel  = { cx0, y, cw - togW - S (8.0f), togH };
-    }
-    y += S (20.0f) + S (18.0f);
-
-    // Slowdown-curve graph.
-    L.curveLabel = { cx0, y, cw, S (13.0f) };
-    L.histogram  = { cx0, y + S (13.0f) + S (9.0f), cw, S (64.0f) };
-    y += S (13.0f) + S (9.0f) + S (64.0f) + S (18.0f);
-
-    // Divider + three sliders.
-    L.divider = { cx0, y, cw, juce::jmax (1.0f, s) };
-    y += S (18.0f);
-    for (int i = 0; i < 3; ++i)
-    {
-        // The interactive row is 18 px tall (the LookAndFeel centres the 4 px
-        // track + 13 px thumb within it); 8 px label gap, 15 px between rows.
-        L.sliderLabel[i] = { cx0, y, cw, S (13.0f) };
-        L.sliderTrack[i] = { cx0, y + S (13.0f) + S (8.0f), cw, S (18.0f) };
-        y += S (13.0f) + S (8.0f) + S (18.0f);
-        if (i < 2) y += S (15.0f);
+        const float x = x0 + (float) i * (colW + S (22.0f));
+        L.faderLabel[i] = { x, y, colW, S (14.0f) };
+        L.faderTrack[i] = { x, y + S (20.0f), colW, S (20.0f) };
     }
 
     return L;
@@ -276,306 +248,246 @@ TapeStopAudioProcessorEditor::computeLayout (float widthPx) const
 
 void TapeStopAudioProcessorEditor::resized()
 {
-    const auto L = computeLayout ((float) getWidth());
+    layout = computeLayout ((float) getWidth());
+    lnf.setUiScale (layout.s);
 
-    stopButton.setBounds   (L.stopButton.toNearestInt());
-    returnToggle.setBounds (L.returnToggle.toNearestInt());
-    stopTimeSlider.setBounds  (L.sliderTrack[0].toNearestInt());
-    startTimeSlider.setBounds (L.sliderTrack[1].toNearestInt());
-    curveSlider.setBounds     (L.sliderTrack[2].toNearestInt());
-
-    // Cache the panel's radial-gradient background (the one full-area fill).
-    if (getWidth() > 0 && getHeight() > 0)
-    {
-        background = juce::Image (juce::Image::ARGB, getWidth(), getHeight(), true);
-        juce::Graphics ig (background);
-
-        // Opaque dark base so the panel's rounded corners read as the gradient's
-        // dark stop rather than showing through to the host behind the editor.
-        ig.fillAll (tape::panelBot);
-
-        auto b = getLocalBounds().toFloat();
-        const float radius = 16.0f * L.s;
-        const float cx = b.getCentreX();
-        const float cy = -0.10f * b.getHeight();
-        const float rad = b.getHeight() * 0.95f;
-
-        juce::ColourGradient grad (tape::panelTop, cx, cy, tape::panelBot, cx, cy + rad, true);
-        grad.addColour (0.6, tape::panelBot); // reach the dark stop by ~60% of the radius
-
-        juce::Path panel;
-        panel.addRoundedRectangle (b, radius);
-        ig.setGradientFill (grad);
-        ig.fillPath (panel);
-
-        ig.setColour (tape::hairline);
-        ig.strokePath (panel, juce::PathStrokeType (1.0f));
-    }
+    themeSwitch.setBounds  (layout.themeSwitch.toNearestInt());
+    stopButton.setBounds   (layout.stopKey.toNearestInt());
+    returnToggle.setBounds (layout.returnKeys.toNearestInt());
+    stopTimeSlider.setBounds  (layout.faderTrack[0].toNearestInt());
+    startTimeSlider.setBounds (layout.faderTrack[1].toNearestInt());
+    curveSlider.setBounds     (layout.faderTrack[2].toNearestInt());
 }
 
 // --- Paint -----------------------------------------------------------------
-void TapeStopAudioProcessorEditor::drawLabel (juce::Graphics& g, const juce::String& text,
-                                              juce::Font font, juce::Colour colour,
-                                              juce::Rectangle<float> bounds, juce::Justification just,
-                                              float trackingEm) const
+void TapeStopAudioProcessorEditor::drawHeader (juce::Graphics& g, const Zanders::Theme& t) const
 {
-    font = font.withExtraKerningFactor (trackingEm); // 0 == no tracking (no-op)
+    // Wordmark: ZANDERS in ink-strong, then the plug-in's name in brand-red.
+    const auto& L = layout;
+    const auto font = Fonts::legend (17.0f * L.s, true, 0.04f);
     g.setFont (font);
-    g.setColour (colour);
-    g.drawText (text, bounds.toNearestInt(), just, false);
+    const juce::String house = "ZANDERS ";
+    const float houseW = Fonts::width (font, house);
+    Draw::engravedText (g, house, L.header, juce::Justification::centredLeft, t.inkStrong, t, L.s);
+    Draw::engravedText (g, "TapeStop", L.header.withTrimmedLeft (houseW),
+                        juce::Justification::centredLeft, t.brandRed, t, L.s);
 }
 
-void TapeStopAudioProcessorEditor::drawHeader (juce::Graphics& g, const Layout& L) const
+void TapeStopAudioProcessorEditor::drawReel (juce::Graphics& g, const Zanders::Theme& t,
+                                             juce::Point<float> c, float radius, float angleDeg) const
 {
-    // Brand wordmark: house name "Zanders" in primary text set tight against the
-    // CamelCase product name, which takes the product's spectrum colour (cyan for
-    // TapeStop) — no space between the two runs.
-    const auto  titleFont = fonts.semi (16.0f * L.s);
-    const float tracking  = -0.01f;
-    const float houseW    = textWidth (titleFont.withExtraKerningFactor (tracking), "Zanders");
+    const float s = layout.s;
+    const auto full = juce::Rectangle (radius * 2.0f, radius * 2.0f).withCentre (c);
 
-    drawLabel (g, "Zanders",  titleFont, tape::textStrong, L.title,
-               juce::Justification::centredLeft, tracking);
-    drawLabel (g, "TapeStop", titleFont, tape::cyan, L.title.withTrimmedLeft (houseW),
-               juce::Justification::centredLeft, tracking);
-
-    g.setColour (tape::badgeBlue.withAlpha (0.12f));
-    g.fillRoundedRectangle (L.pill, L.pill.getHeight() * 0.5f);
-    drawLabel (g, "WIND-DOWN", fonts.semi (10.0f * L.s), tape::badgeBlue, L.pill, juce::Justification::centred, 0.14f);
-}
-
-void TapeStopAudioProcessorEditor::drawHub (juce::Graphics& g, juce::Point<float> c, float radius,
-                                            juce::Colour capA, juce::Colour capB, float angleDeg) const
-{
-    auto full = juce::Rectangle<float> (c.x - radius, c.y - radius, radius * 2.0f, radius * 2.0f);
-
-    // Tape pancake: dark base + fine concentric rings (repeating-radial-gradient).
-    g.setColour (juce::Colour (0xff12161c));
+    // The wound tape: dark, with fine concentric rings.
+    g.setColour (t.keyBottom);
     g.fillEllipse (full);
-    g.setColour (juce::Colour (0xff1c2129));
-    const float ringStep = juce::jmax (2.0f, radius * (4.0f / 41.0f));
-    for (int k = 0; ; ++k)
+    g.setColour (t.keyTop.withAlpha (0.35f));
+    const float ringStep = 3.0f * s;
+    for (int k = 0;; ++k)
     {
-        // Integer counter; radius recomputed each step (no float-accumulation drift).
         const float rr = radius - ringStep * (0.5f + (float) k);
-        if (rr <= radius * 0.12f)
+        if (rr <= radius * 0.42f)
             break;
-        auto ring = juce::Rectangle<float> (c.x - rr, c.y - rr, rr * 2.0f, rr * 2.0f);
-        g.drawEllipse (ring, juce::jmax (1.0f, ringStep * 0.5f));
+        g.drawEllipse (juce::Rectangle (rr * 2.0f, rr * 2.0f).withCentre (c), juce::jmax (0.5f, 0.5f * s));
+    }
+    g.setColour (t.keyEdge);
+    g.drawEllipse (full.reduced (0.5f * s), Draw::hairline (s));
+
+    // The hub: spun metal, like a knob cap, with three teeth that turn with the tape.
+    const float hr  = radius * 0.38f;
+    const auto  hub = juce::Rectangle (hr * 2.0f, hr * 2.0f).withCentre (c);
+    {
+        juce::ColourGradient metal (t.capSilverHi, hub.getX() + hr * 0.6f, hub.getY() + hr * 0.5f,
+                                    t.capSilverLo, hub.getRight(), hub.getBottom(), true);
+        g.setGradientFill (metal);
+        g.fillEllipse (hub);
+        g.setColour (t.capRim);
+        g.drawEllipse (hub.reduced (0.5f * s), Draw::hairline (s));
     }
 
-    // Inner shadow at the rim (inset 0 0 10px rgba(0,0,0,0.6)).
+    juce::Path teeth;
+    for (int k = 0; k < 3; ++k)
     {
-        juce::ColourGradient sh (juce::Colours::transparentBlack, c.x, c.y,
-                                 juce::Colours::black.withAlpha (0.6f), c.x, c.y + radius, true);
-        sh.addColour (0.7, juce::Colours::transparentBlack);
-        g.setGradientFill (sh);
-        g.fillEllipse (full);
+        juce::Path tooth;
+        tooth.addRoundedRectangle (-hr * 0.13f, -hr * 0.86f, hr * 0.26f, hr * 0.42f, hr * 0.06f);
+        teeth.addPath (tooth, juce::AffineTransform::rotation (juce::degreesToRadians ((float) angleDeg + 120.0f * (float) k)));
     }
+    teeth.applyTransform (juce::AffineTransform::translation (c));
+    g.setColour (t.window);
+    g.fillPath (teeth);
 
-    // Spinning spokes (repeating-conic white wedges over the inset-22 disc).
-    {
-        const float sr = radius * (19.0f / 41.0f);
-        juce::Path spokes;
-        for (int k = 0; k < 12; ++k)
-        {
-            const float from = juce::degreesToRadians (angleDeg + (float) k * 30.0f);
-            spokes.addPieSegment (c.x - sr, c.y - sr, sr * 2.0f, sr * 2.0f,
-                                  from, from + juce::degreesToRadians (4.0f), 0.0f);
-        }
-        g.setColour (tape::whiteAlpha (0.22f));
-        g.fillPath (spokes);
-    }
-
-    // Centre cap: glow halo, then a radial-gradient hub.
-    const float cr = radius * (11.0f / 41.0f);
-    auto cap = juce::Rectangle<float> (c.x - cr, c.y - cr, cr * 2.0f, cr * 2.0f);
-    {
-        juce::ColourGradient glow (capA.withAlpha (0.45f), c.x, c.y,
-                                   juce::Colours::transparentBlack, c.x, c.y + cr * 2.2f, true);
-        g.setGradientFill (glow);
-        g.fillEllipse (cap.expanded (cr * 1.1f));
-    }
-    juce::ColourGradient capGrad (capA, c.x - cr * 0.24f, c.y - cr * 0.4f,
-                                  capB, c.x + cr, c.y + cr, true);
-    g.setGradientFill (capGrad);
-    g.fillEllipse (cap);
+    // The spindle hole.
+    g.fillEllipse (juce::Rectangle (hr * 0.5f, hr * 0.5f).withCentre (c));
 }
 
-void TapeStopAudioProcessorEditor::drawCassette (juce::Graphics& g, const Layout& L, float speed, float phase) const
+void TapeStopAudioProcessorEditor::drawTransport (juce::Graphics& g, const Zanders::Theme& t) const
 {
-    juce::ignoreUnused (phase);
+    const auto& L = layout;
     const float s = L.s;
-    const float cr = 12.0f * s;
+    Draw::recess (g, L.transport, 2.0f * s, t.window, t, s);
 
-    // Drop shadow (0 10px 26px), faked with a few translucent layers.
-    for (int i = 1; i <= 4; ++i)
+    // The tape running between the reels, under them.
     {
-        g.setColour (juce::Colours::black.withAlpha (0.10f));
-        g.fillRoundedRectangle (L.cassette.translated (0.0f, (float) i * 3.0f * s), cr);
+        const float y = L.reel[0].y + L.reelRadius - 2.0f * s;
+        g.setColour (t.keyTop);
+        g.fillRect (juce::Rectangle (L.reel[0].x, y, L.reel[1].x - L.reel[0].x, 2.0f * s));
     }
 
-    // Shell.
-    g.setGradientFill (juce::ColourGradient (tape::cassetteTop, L.cassette.getX(), L.cassette.getY(),
-                                             tape::cassetteBot, L.cassette.getX() + L.cassette.getWidth() * 0.15f,
-                                             L.cassette.getBottom(), false));
-    g.fillRoundedRectangle (L.cassette, cr);
-    g.setColour (tape::whiteAlpha (0.08f));
-    g.drawRoundedRectangle (L.cassette.reduced (0.5f), cr, juce::jmax (1.0f, s));
+    drawReel (g, t, L.reel[0], L.reelRadius, (float) reelAngleDeg);
+    drawReel (g, t, L.reel[1], L.reelRadius, (float) reelAngleDeg);
 
-    // Four corner screws (radial-gradient dots, 6px, 8px inset).
-    {
-        const float d  = 6.0f * s;
-        const float in = 8.0f * s;
-        const std::array<juce::Point<float>, 4> screws = {{
-            { L.cassette.getX() + in,                  L.cassette.getY() + in },
-            { L.cassette.getRight() - in - d,          L.cassette.getY() + in },
-            { L.cassette.getX() + in,                  L.cassette.getBottom() - in - d },
-            { L.cassette.getRight() - in - d,          L.cassette.getBottom() - in - d }
-        }};
-        for (auto sp : screws)
-        {
-            auto r = juce::Rectangle<float> (sp.x, sp.y, d, d);
-            g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3a4150), r.getX() + d * 0.35f, r.getY() + d * 0.30f,
-                                                     juce::Colour (0xff11141a), r.getRight(), r.getBottom(), true));
-            g.fillEllipse (r);
-        }
-    }
-
-    // Label strip.
-    g.setColour (tape::whiteAlpha (0.04f));
-    g.fillRoundedRectangle (L.labelStrip, 6.0f * s);
-    g.setColour (tape::hairline);
-    g.drawRoundedRectangle (L.labelStrip.reduced (0.5f), 6.0f * s, juce::jmax (1.0f, s));
-
-    auto stripInner = L.labelStrip.reduced (12.0f * s, 0.0f);
-    drawLabel (g, "TYPE IV", fonts.mono (10.0f * s), tape::textDim, stripInner, juce::Justification::centredLeft, 0.2f);
-
-    g.setGradientFill (spectrumGradient (L.spectrumBar));
-    g.fillRoundedRectangle (L.spectrumBar, L.spectrumBar.getHeight() * 0.5f);
-
-    const int pct = juce::roundToInt (speed * 100.0f);
-    drawLabel (g, juce::String (pct) + "%", fonts.mono (10.0f * s), tape::textDim, stripInner, juce::Justification::centredRight, 0.16f);
-
-    // Tape window.
-    g.setColour (tape::tapeWindow);
-    g.fillRoundedRectangle (L.tapeWindow, 8.0f * s);
-    {
-        juce::ColourGradient is (juce::Colours::black.withAlpha (0.7f), L.tapeWindow.getCentreX(), L.tapeWindow.getY(),
-                                 juce::Colours::transparentBlack, L.tapeWindow.getCentreX(), L.tapeWindow.getY() + 12.0f * s, false);
-        g.setGradientFill (is);
-        g.fillRoundedRectangle (L.tapeWindow, 8.0f * s);
-    }
-    g.setColour (tape::whiteAlpha (0.05f));
-    g.drawRoundedRectangle (L.tapeWindow.reduced (0.5f), 8.0f * s, juce::jmax (1.0f, s));
-
-    // Tape bridge line across the window centre.
-    g.setColour (tape::whiteAlpha (0.06f));
-    g.fillRect (juce::Rectangle<float> (L.tapeWindow.getX(), L.tapeWindow.getCentreY() - s, L.tapeWindow.getWidth(), 2.0f * s));
-
-    // Both hubs share the same angle / direction.
-    drawHub (g, L.hub[0], L.hubRadius, tape::cyan, tape::violet, (float) hubAngleDeg);
-    drawHub (g, L.hub[1], L.hubRadius, tape::pink, tape::amber,  (float) hubAngleDeg);
+    // Painted legend inside the window.
+    g.setFont (Fonts::legend (10.0f * s, false, 0.08f));
+    g.setColour (t.keyLegend);
+    g.drawText ("TYPE IV", L.transport.reduced (6.0f * s, 4.0f * s).withHeight (14.0f * s),
+                juce::Justification::centredLeft, false);
 }
 
-void TapeStopAudioProcessorEditor::drawTapeBar (juce::Graphics& g, const Layout& L, float speed) const
+void TapeStopAudioProcessorEditor::drawLedStrip (juce::Graphics& g, const Zanders::Theme& t, float speed) const
 {
+    const auto& L = layout;
     const float s = L.s;
-    drawLabel (g, "TAPE SPEED", fonts.sans (10.0f * s), tape::textDimmer, L.tapeBarLabel, juce::Justification::centredLeft, 0.1f);
+    const auto& r = L.strip;
 
-    const int pct = juce::roundToInt (speed * 100.0f);
-    drawLabel (g, juce::String (pct) + "%", fonts.mono (10.0f * s), tape::textMid, L.tapeBarLabel, juce::Justification::centredRight);
+    Draw::engravedLineH (g, r.getX(), r.getRight(), r.getY(), t, s);
+    Draw::engravedLineH (g, r.getX(), r.getRight(), r.getBottom() - 2.0f * Draw::hairline (s), t, s);
 
-    g.setColour (tape::track);
-    g.fillRoundedRectangle (L.tapeBarTrack, L.tapeBarTrack.getHeight() * 0.5f);
+    const bool stopping  = stopButton.getToggleState();
+    const bool returning = ! stopping && speed < 0.999f;
+    const bool snap      = returnToggle.getToggleState();
 
-    if (speed > 0.001f)
+    struct Cell { const char* name; juce::Colour colour; float level; juce::String value; };
+    const std::array<Cell, 3> cells {{
+        { "SPD", t.ledGreen, ledLevel (speed > 0.001f, speed),  juce::String (juce::roundToInt (speed * 100.0f)) + "%" },
+        { "BRK", t.ledRed,   ledLevel (stopping, 1.0f),          formatMs ((float) stopTimeSlider.getValue()) },
+        { "RET", t.ledBlue,  ledLevel (returning, 1.0f),         snap ? juce::String ("SNAP") : formatMs ((float) startTimeSlider.getValue()) }
+    }};
+
+    const float cellW = r.getWidth() / (float) cells.size();
+    for (size_t i = 0; i < cells.size(); ++i)
     {
-        auto fill = L.tapeBarTrack.withWidth (L.tapeBarTrack.getWidth() * speed);
-        // Soft glow under the fill (0 0 8px rgba(255,130,90,0.4)).
-        g.setColour (juce::Colour (0xffff825a).withAlpha (0.30f));
-        g.fillRoundedRectangle (fill.expanded (0.0f, 2.0f * s), fill.getHeight());
-        g.setGradientFill (spectrumGradient (fill));
-        g.fillRoundedRectangle (fill, fill.getHeight() * 0.5f);
+        const auto cell = juce::Rectangle (r.getX() + cellW * (float) i, r.getY(), cellW, r.getHeight());
+        if (i > 0)
+            Draw::engravedLineV (g, cell.getX(), r.getY() + 2.0f * s, r.getBottom() - 2.0f * s, t, s);
+
+        const float ledX = cell.getX() + 8.0f * s + 5.0f * s;
+        Draw::led (g, { ledX, cell.getCentreY() }, 10.0f * s, cells[i].colour, cells[i].level, t, s);
+
+        const float textX = ledX + 5.0f * s + 8.0f * s;
+        const auto  text  = juce::Rectangle (textX, cell.getCentreY() - 12.5f * s, cell.getRight() - textX - 4.0f * s, 25.0f * s);
+        g.setFont (Fonts::legend (12.0f * s, true, 0.08f));
+        Draw::engravedText (g, cells[i].name, text.withHeight (12.0f * s), juce::Justification::centredLeft, t.ink, t, s);
+        g.setFont (Fonts::readout (9.0f * s));
+        Draw::engravedText (g, cells[i].value, text.withTrimmedTop (13.0f * s), juce::Justification::centredLeft, t.inkMuted, t, s);
     }
 }
 
-void TapeStopAudioProcessorEditor::drawHistogram (juce::Graphics& g, const Layout& L, float curve, float phase) const
+void TapeStopAudioProcessorEditor::drawMeter (juce::Graphics& g, const Zanders::Theme& t, float curve, float phase) const
 {
+    const auto& L = layout;
     const float s = L.s;
-    const int   N = 44;
-    const float gap = 2.0f * s;
-    const float totalW = L.histogram.getWidth();
-    const float barW = (totalW - gap * (float) (N - 1)) / (float) N;
-    const float corner = 2.0f * s;
+
+    g.setFont (Fonts::legend (11.0f * s, true, 0.16f));
+    Draw::engravedText (g, "WIND-DOWN", L.meterLabel, juce::Justification::centredLeft, t.ink, t, s);
+    g.setFont (Fonts::readout (10.0f * s));
+    Draw::engravedText (g, "CURVE " + curveLabel (curve), L.meterLabel, juce::Justification::centredRight, t.inkMuted, t, s);
+
+    Draw::recess (g, L.meter, 4.0f * s, t.meterWindow, t, s, true, false);
+
+    // 30 columns that follow the slowdown curve, lit up to where the tape is
+    // in its wind-down: the lit / unlit boundary is the cursor.
+    const auto inner = L.meter.withTrimmedLeft (8.0f * s).withTrimmedRight (8.0f * s)
+                              .withTrimmedTop (7.0f * s).withTrimmedBottom (6.0f * s);
+    constexpr int N = 30;
+    const float gap  = 2.0f * s;
+    const float colW = (inner.getWidth() - gap * (float) (N - 1)) / (float) N;
+    const float seg  = 3.0f * s;
+    const float step = 5.0f * s;
 
     for (int i = 0; i < N; ++i)
     {
         const float u  = (float) i / (float) (N - 1);
-        const float sp = tape::speedShape (u, curve);
-        const float h  = L.histogram.getHeight() * (0.04f + sp * 0.96f);
-        const float x  = L.histogram.getX() + (float) i * (barW + gap);
-        auto bar = juce::Rectangle<float> (x, L.histogram.getBottom() - h, barW, h);
+        const bool  on = u <= phase + 1.0e-6f;
+        const float h  = inner.getHeight() * (0.06f + 0.94f * speedShape (u, curve));
+        const float x  = inner.getX() + (float) i * (colW + gap);
 
-        const bool lit = (u <= phase + 1.0e-6f);
-        g.setColour (lit ? tape::spectrum (1.0f - sp) : tape::barIdle);
-        fillTopRounded (g, bar, corner);
+        juce::Colour c;
+        if (u < 0.6f)       c = on ? t.meterLow  : t.meterLowOff;
+        else if (u < 0.85f) c = on ? t.meterMid  : t.meterMidOff;
+        else                c = on ? t.meterHigh : t.meterHighOff;
+
+        const auto column = juce::Rectangle (x, inner.getBottom() - h, colW, h);
+        if (on)
+        {
+            g.setColour (c.withAlpha (0.22f));
+            g.fillRect (column.expanded (1.0f * s));
+        }
+        g.setColour (c);
+        for (float yb = inner.getBottom(); yb > column.getY() + 0.01f; yb -= step)
+        {
+            const float top = juce::jmax (column.getY(), yb - seg);
+            g.fillRect (juce::Rectangle (x, top, colW, yb - top));
+        }
     }
 
-    // Playhead at x = phase, extending ~4px above the bars.
-    const float px = L.histogram.getX() + phase * totalW;
-    const float top = L.histogram.getY() - 4.0f * s;
-    g.setColour (juce::Colours::white.withAlpha (0.35f));
-    g.fillRect (juce::Rectangle<float> (px - 1.5f * s, top, 3.0f * s, L.histogram.getBottom() - top));
-    g.setColour (juce::Colours::white);
-    g.fillRect (juce::Rectangle<float> (px - juce::jmax (0.5f, s * 0.5f), top, juce::jmax (1.0f, 2.0f * s), L.histogram.getBottom() - top));
+    // Axis: 0 to 100 % of the wind-down.
+    g.setFont (Fonts::readout (9.0f * s));
+    const std::array<const char*, 5> ticks {{ "0", "25", "50", "75", "100" }};
+    for (size_t i = 0; i < ticks.size(); ++i)
+    {
+        const auto just = i == 0 ? juce::Justification::centredLeft
+                        : i == ticks.size() - 1 ? juce::Justification::centredRight
+                        : juce::Justification::centred;
+        const float cx = L.meterAxis.getX() + L.meterAxis.getWidth() * (float) i / (float) (ticks.size() - 1);
+        auto area = juce::Rectangle (cx - 15.0f * s, L.meterAxis.getY(), 30.0f * s, L.meterAxis.getHeight());
+        if (i == 0)                 area = area.withX (L.meterAxis.getX());
+        if (i == ticks.size() - 1)  area = area.withRightX (L.meterAxis.getRight());
+        Draw::engravedText (g, ticks[i], area, just, t.inkMuted, t, s);
+    }
 }
 
-void TapeStopAudioProcessorEditor::drawSliderLabels (juce::Graphics& g, const Layout& L) const
+void TapeStopAudioProcessorEditor::drawFaderLabels (juce::Graphics& g, const Zanders::Theme& t) const
 {
+    const auto& L = layout;
     const float s = L.s;
-    const std::array<const char*, 3> names = {{ "STOP TIME", "START TIME", "CURVE" }};
-    const std::array<juce::String, 3> values = {{
-        tape::formatMs ((float) stopTimeSlider.getValue()),
-        tape::formatMs ((float) startTimeSlider.getValue()),
+    const std::array<const char*, 3> names {{ "STOP", "START", "CURVE" }};
+    const std::array<juce::String, 3> values {{
+        formatMs ((float) stopTimeSlider.getValue()),
+        formatMs ((float) startTimeSlider.getValue()),
         juce::String (curveSlider.getValue(), 2)
     }};
 
-    for (int i = 0; i < 3; ++i)
+    for (size_t i = 0; i < 3; ++i)
     {
-        drawLabel (g, names[i],  fonts.sans (10.0f * s), tape::textDimmer, L.sliderLabel[i], juce::Justification::centredLeft, 0.08f);
-        drawLabel (g, values[i], fonts.mono (10.0f * s), tape::textMid,    L.sliderLabel[i], juce::Justification::centredRight);
+        g.setFont (Fonts::legend (11.0f * s, true, 0.16f));
+        Draw::engravedText (g, names[i], L.faderLabel[i], juce::Justification::centredLeft, t.ink, t, s);
+        g.setFont (Fonts::readout (10.0f * s));
+        Draw::engravedText (g, values[i], L.faderLabel[i], juce::Justification::centredRight, t.inkMuted, t, s);
     }
 }
 
 void TapeStopAudioProcessorEditor::paint (juce::Graphics& g)
 {
-    const auto L = computeLayout ((float) getWidth());
+    const auto& t = Zanders::theme();
+    const auto& L = layout;
 
-    if (background.isValid())
-        g.drawImageAt (background, 0, 0);
-    else
-        g.fillAll (tape::panelBot);
+    // The plate's rounded corners show its edge colour, not the host behind.
+    g.fillAll (t.plateEdge);
+    plate.draw (g, getLocalBounds(), t, L.s);
 
     const float speed = juce::jlimit (0.0f, 1.0f, processorRef.getSpeed());
     const float phase = juce::jlimit (0.0f, 1.0f, processorRef.getPhase());
     const auto  curve = (float) curveSlider.getValue();
 
-    drawHeader (g, L);
-    drawCassette (g, L, speed, phase);
-    drawTapeBar (g, L, speed);
+    drawHeader (g, t);
+    drawTransport (g, t);
+    drawLedStrip (g, t, speed);
 
-    // Return row label (the toggle paints itself).
-    drawLabel (g, "RETURN", fonts.sans (10.0f * L.s), tape::textDimmer, L.returnLabel, juce::Justification::centredLeft, 0.08f);
+    g.setFont (Fonts::legend (11.0f * L.s, true, 0.16f));
+    Draw::engravedText (g, "RETURN", L.returnLabel, juce::Justification::centredLeft, t.ink, t, L.s);
 
-    // Slowdown-curve label row + graph.
-    drawLabel (g, "SLOWDOWN CURVE", fonts.sans (10.0f * L.s), tape::textDimmer, L.curveLabel, juce::Justification::centredLeft, 0.1f);
-    drawLabel (g, tape::curveLabel (curve), fonts.mono (10.0f * L.s), tape::amber, L.curveLabel, juce::Justification::centredRight);
-    drawHistogram (g, L, curve, phase);
-
-    // Divider above the sliders.
-    g.setColour (tape::hairline);
-    g.fillRect (L.divider);
-
-    drawSliderLabels (g, L);
+    drawMeter (g, t, curve, phase);
+    Draw::engravedLineH (g, L.strip.getX(), L.strip.getRight(), L.dividerY, t, L.s);
+    drawFaderLabels (g, t);
 }

@@ -45,17 +45,18 @@ juce_add_plugin(TapeStop
 
 juce_generate_juce_header(TapeStop)
 
-# Embed the editor's fonts (Space Grotesk + JetBrains Mono, OFL) as BinaryData.
+# Embed the editor's fonts (Barlow Condensed + IBM Plex Mono, OFL) as BinaryData,
+# as the Zanders Plugins Designs system requires.
 juce_add_binary_data(TapeStopData SOURCES
-    Fonts/SpaceGroteskRegular.ttf
-    Fonts/SpaceGroteskSemiBold.ttf
-    Fonts/SpaceGroteskBold.ttf
-    Fonts/JetBrainsMonoRegular.ttf)
+    Fonts/BarlowCondensed-SemiBold.ttf
+    Fonts/BarlowCondensed-Bold.ttf
+    Fonts/IBMPlexMono-Medium.ttf)
 
 target_sources(TapeStop PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
-    Source/TapeStopLookAndFeel.cpp)
+    Source/Zanders/ZandersTheme.cpp
+    Source/Zanders/ZandersLookAndFeel.cpp)
 
 target_compile_definitions(TapeStop
     PUBLIC
@@ -93,7 +94,8 @@ if(TAPESTOP_RT_SANITIZE)
         Tests/rt_check.cpp
         Source/PluginProcessor.cpp
         Source/PluginEditor.cpp
-        Source/TapeStopLookAndFeel.cpp)
+        Source/Zanders/ZandersTheme.cpp
+        Source/Zanders/ZandersLookAndFeel.cpp)
     target_include_directories(rt_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Source)
     target_compile_definitions(rt_check PRIVATE
         JUCE_WEB_BROWSER=0
@@ -166,7 +168,8 @@ if(TAPESTOP_BUILD_BENCH)
         Tests/perf_bench.cpp
         Source/PluginProcessor.cpp
         Source/PluginEditor.cpp
-        Source/TapeStopLookAndFeel.cpp)
+        Source/Zanders/ZandersTheme.cpp
+        Source/Zanders/ZandersLookAndFeel.cpp)
     target_include_directories(perf_bench PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/Source
         ${nanobench_SOURCE_DIR}/src/include)   # header-only: we define ANKERL_NANOBENCH_IMPLEMENT ourselves

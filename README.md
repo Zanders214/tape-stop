@@ -19,15 +19,22 @@ electronic and hip-hop production, and works in Ableton Live or any VST3/AU host
 
 ## User interface
 
-The editor is the **"Neon Cassette"** panel: a dark rounded panel with a cassette
-graphic whose two hubs spin and slow with the tape, a spectrum tape-speed bar, a
-big **STOP / STOPPING** button, a live **slowdown-curve** histogram with a playhead,
-and **Stop Time / Start Time / Curve** sliders plus a subtle **Return** (Snap / Spin
-Up) toggle. Everything is drawn with native JUCE (`paint()` + a custom
-`LookAndFeel`); a 60 Hz timer reads the engine's live `speed` / `phase` to drive the
-hubs, bar, speed read-out, and playhead. The two UI fonts (Space Grotesk + JetBrains
-Mono, both OFL) are embedded as `BinaryData` — see [`Fonts/`](Fonts/). The window is
-360 × 693 and resizes proportionally.
+The editor uses the **Zanders Plugins Designs** rack look shared by every Zanders
+plugin: a brushed-aluminium faceplate (black anodised in dark mode) with corner
+screws and engraved legends. Top to bottom: the wordmark and the **Light / Dark /
+Auto** theme switch; a tape-transport window whose two reels spin and slow with the
+tape; an LED strip (**SPD** green = tape speed, **BRK** red = stopping, **RET** blue =
+spinning back up); the latching **STOP** key; the **Return** keys (Spin Up / Snap);
+the **wind-down** curve as a segmented LED meter lit up to where the tape is; and
+**Stop / Start / Curve** faders. Auto follows the computer's dark-mode setting; the
+choice is saved once per user and shared by every Zanders plugin.
+
+Everything is drawn with native JUCE (`paint()` + a custom `LookAndFeel`). The
+design-system parts live in the plugin-neutral [`Source/Zanders/`](Source/Zanders/)
+module (shared with PreDrop); a 60 Hz timer reads the engine's live `speed` /
+`phase` to drive the reels, LEDs and meter. The two UI fonts (Barlow Condensed +
+IBM Plex Mono, both OFL) are embedded as `BinaryData`: see [`Fonts/`](Fonts/). The
+window is 360 × 540 and scales proportionally up to 2×.
 
 ## How it works
 
