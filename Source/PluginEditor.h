@@ -18,7 +18,7 @@ public:
     StopButton() : juce::Button ("Stop")
     {
         setClickingTogglesState (true);
-        setTooltip ("Winds the tape down to a stop. Release to bring it back.");
+        juce::Button::setTooltip ("Winds the tape down to a stop. Release to bring it back.");
     }
 
     void paintButton (juce::Graphics&, bool shouldDrawHighlighted, bool shouldDrawDown) override;
@@ -39,7 +39,7 @@ public:
     ReturnToggle() : juce::Button ("Return")
     {
         setClickingTogglesState (true);
-        setTooltip ("How the tape comes back: spin up through the buffered audio, or snap straight to live.");
+        juce::Button::setTooltip ("How the tape comes back: spin up through the buffered audio, or snap straight to live.");
     }
 
     void paintButton (juce::Graphics&, bool shouldDrawHighlighted, bool shouldDrawDown) override;
@@ -106,6 +106,7 @@ private:
     void drawReel      (juce::Graphics&, const Zanders::Theme&, juce::Point<float> centre, float radius, float angleDeg) const;
     void drawLedStrip  (juce::Graphics&, const Zanders::Theme&, float speed) const;
     void drawMeter     (juce::Graphics&, const Zanders::Theme&, float curve, float phase) const;
+    void drawMeterAxis (juce::Graphics&, const Zanders::Theme&) const;
     void drawFaderLabels (juce::Graphics&, const Zanders::Theme&) const;
 
     TapeStopAudioProcessor& processorRef;

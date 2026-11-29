@@ -36,21 +36,38 @@ namespace
         return on ? juce::jmin (1.0f, 0.2f + 1.6f * juce::jlimit (0.0f, 1.0f, intensity)) : 0.0f;
     }
 
+    /** What a key shows: its legend, and the lamp in front of it. */
+    struct KeyFace
+    {
+        juce::String       text;
+        juce::Font         font;
+        juce::Point<float> lampSize;
+        bool               lampOn  = false;
+        bool               enabled = true;
+    };
+
     /** A key's legend with its lamp in front, centred on the key. */
-    void drawKeyFace (juce::Graphics& g, juce::Rectangle<float> key, const juce::String& text, juce::Font font,
-                      juce::Point<float> lampSize, bool lampOn, bool enabled, const Zanders::Theme& t, float s)
+    void drawKeyFace (juce::Graphics& g, juce::Rectangle<float> key, const KeyFace& face, const Zanders::Theme& t, float s)
     {
         const float gap  = 6.0f * s;
-        const float tw   = Fonts::width (font, text);
-        const float left = key.getCentreX() - (lampSize.x + gap + tw) * 0.5f;
+        const float tw   = Fonts::width (face.font, face.text);
+        const float left = key.getCentreX() - (face.lampSize.x + gap + tw) * 0.5f;
         const float cy   = key.getCentreY();
 
-        Draw::keyLamp (g, { left, cy - lampSize.y * 0.5f, lampSize.x, lampSize.y }, lampOn, t, s);
+        Draw::keyLamp (g, { left, cy - face.lampSize.y * 0.5f, face.lampSize.x, face.lampSize.y }, face.lampOn, t, s);
 
-        g.setFont (font);
-        g.setColour (enabled ? t.keyLegend : t.keyLegend.withMultipliedAlpha (0.45f));
-        g.drawText (text, juce::Rectangle (left + lampSize.x + gap, key.getY(), tw + 2.0f * s, key.getHeight()),
+        g.setFont (face.font);
+        g.setColour (face.enabled ? t.keyLegend : t.keyLegend.withMultipliedAlpha (0.45f));
+        g.drawText (face.text, juce::Rectangle (left + face.lampSize.x + gap, key.getY(), tw + 2.0f * s, key.getHeight()),
                     juce::Justification::centredLeft, false);
+    }
+
+    /** A meter column's colour by its position: green, then amber, then red; dim when unlit. */
+    juce::Colour meterColour (float u, bool on, const Zanders::Theme& t)
+    {
+        if (u < 0.6f)  return on ? t.meterLow : t.meterLowOff;
+        if (u < 0.85f) return on ? t.meterMid : t.meterMidOff;
+        return on ? t.meterHigh : t.meterHighOff;
     }
 }
 
@@ -73,8 +90,8 @@ void StopButton::paintButton (juce::Graphics& g, bool shouldDrawHighlighted, boo
         g.fillRoundedRectangle (key, 3.0f * s);
     }
 
-    drawKeyFace (g, key, on ? "STOPPING" : "STOP", Fonts::legend (13.0f * s, false, 0.16f),
-                 { 10.0f * s, 3.0f * s }, on, isEnabled(), t, s);
+    drawKeyFace (g, key, { on ? "STOPPING" : "STOP", Fonts::legend (13.0f * s, false, 0.16f),
+                           { 10.0f * s, 3.0f * s }, on, isEnabled() }, t, s);
 }
 
 void ReturnToggle::paintButton (juce::Graphics& g, bool shouldDrawHighlighted, bool)
@@ -101,8 +118,8 @@ void ReturnToggle::paintButton (juce::Graphics& g, bool shouldDrawHighlighted, b
             g.setColour (juce::Colours::white.withAlpha (0.05f));
             g.fillRoundedRectangle (keys[i], 3.0f * s);
         }
-        drawKeyFace (g, keys[i], names[i], Fonts::legend (11.0f * s, false, 0.14f),
-                     { 8.0f * s, 3.0f * s }, active, isEnabled(), t, s);
+        drawKeyFace (g, keys[i], { names[i], Fonts::legend (11.0f * s, false, 0.14f),
+                                   { 8.0f * s, 3.0f * s }, active, isEnabled() }, t, s);
     }
 }
 
@@ -311,7 +328,7 @@ void TapeStopAudioProcessorEditor::drawReel (juce::Graphics& g, const Zanders::T
     {
         juce::Path tooth;
         tooth.addRoundedRectangle (-hr * 0.13f, -hr * 0.86f, hr * 0.26f, hr * 0.42f, hr * 0.06f);
-        teeth.addPath (tooth, juce::AffineTransform::rotation (juce::degreesToRadians ((float) angleDeg + 120.0f * (float) k)));
+        teeth.addPath (tooth, juce::AffineTransform::rotation (juce::degreesToRadians (angleDeg + 120.0f * (float) k)));
     }
     teeth.applyTransform (juce::AffineTransform::translation (c));
     g.setColour (t.window);
@@ -412,10 +429,7 @@ void TapeStopAudioProcessorEditor::drawMeter (juce::Graphics& g, const Zanders::
         const float h  = inner.getHeight() * (0.06f + 0.94f * speedShape (u, curve));
         const float x  = inner.getX() + (float) i * (colW + gap);
 
-        juce::Colour c;
-        if (u < 0.6f)       c = on ? t.meterLow  : t.meterLowOff;
-        else if (u < 0.85f) c = on ? t.meterMid  : t.meterMidOff;
-        else                c = on ? t.meterHigh : t.meterHighOff;
+        const auto c = meterColour (u, on, t);
 
         const auto column = juce::Rectangle (x, inner.getBottom() - h, colW, h);
         if (on)
@@ -424,25 +438,42 @@ void TapeStopAudioProcessorEditor::drawMeter (juce::Graphics& g, const Zanders::
             g.fillRect (column.expanded (1.0f * s));
         }
         g.setColour (c);
-        for (float yb = inner.getBottom(); yb > column.getY() + 0.01f; yb -= step)
+        const int segments = (int) std::ceil ((h - 0.01f) / step);
+        for (int k = 0; k < segments; ++k)
         {
+            const float yb  = inner.getBottom() - (float) k * step;
             const float top = juce::jmax (column.getY(), yb - seg);
             g.fillRect (juce::Rectangle (x, top, colW, yb - top));
         }
     }
 
-    // Axis: 0 to 100 % of the wind-down.
+    drawMeterAxis (g, t);
+}
+
+void TapeStopAudioProcessorEditor::drawMeterAxis (juce::Graphics& g, const Zanders::Theme& t) const
+{
+    // 0 to 100 % of the wind-down: the ends flush with the window, the rest centred.
+    const auto& L = layout;
+    const float s = L.s;
     g.setFont (Fonts::readout (9.0f * s));
     const std::array<const char*, 5> ticks {{ "0", "25", "50", "75", "100" }};
+    const size_t last = ticks.size() - 1;
+
     for (size_t i = 0; i < ticks.size(); ++i)
     {
-        const auto just = i == 0 ? juce::Justification::centredLeft
-                        : i == ticks.size() - 1 ? juce::Justification::centredRight
-                        : juce::Justification::centred;
-        const float cx = L.meterAxis.getX() + L.meterAxis.getWidth() * (float) i / (float) (ticks.size() - 1);
+        const float cx = L.meterAxis.getX() + L.meterAxis.getWidth() * (float) i / (float) last;
         auto area = juce::Rectangle (cx - 15.0f * s, L.meterAxis.getY(), 30.0f * s, L.meterAxis.getHeight());
-        if (i == 0)                 area = area.withX (L.meterAxis.getX());
-        if (i == ticks.size() - 1)  area = area.withRightX (L.meterAxis.getRight());
+        auto just = juce::Justification (juce::Justification::centred);
+        if (i == 0)
+        {
+            area = area.withX (L.meterAxis.getX());
+            just = juce::Justification::centredLeft;
+        }
+        else if (i == last)
+        {
+            area = area.withRightX (L.meterAxis.getRight());
+            just = juce::Justification::centredRight;
+        }
         Draw::engravedText (g, ticks[i], area, just, t.inkMuted, t, s);
     }
 }

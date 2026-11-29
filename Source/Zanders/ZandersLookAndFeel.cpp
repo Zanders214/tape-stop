@@ -207,8 +207,9 @@ namespace Zanders
     {
         const auto& t = theme();
         const float size = (float) juce::jmin (w, h);
-        for (float i = 0.3f; i < 1.0f; i += 0.3f)
+        for (int step = 1; step <= 3; ++step)
         {
+            const float i = 0.3f * (float) step;
             g.setColour (t.grooveLine);
             g.drawLine ((float) w - size * i, (float) h, (float) w, (float) h - size * i, 1.0f);
             g.setColour (t.bevelLight);
