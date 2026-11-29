@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1783125137665,
+  "lastUpdate": 1795982459424,
   "repoUrl": "https://github.com/Zanders214/tape-stop",
   "entries": {
     "Tape Stop DSP": [
@@ -306,6 +306,45 @@ window.BENCHMARK_DATA = {
           {
             "name": "processBlock (running)",
             "value": 5228.14,
+            "unit": "ns/block"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "152227414+Zanders214@users.noreply.github.com",
+            "name": "Dennis Zanders",
+            "username": "Zanders214"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "699ee89622d20f4204eb769c8cec17ef9b332d19",
+          "message": "Merge pull request #15 from Zanders214/feat/zanders-rack-look\n\nGive Tape Stop the Zanders rack look, in light, dark and Auto",
+          "timestamp": "2026-11-29T20:58:14+01:00",
+          "tree_id": "8da8b631e8e42503e491f0c8038b3730a5967caf",
+          "url": "https://github.com/Zanders214/tape-stop/commit/699ee89622d20f4204eb769c8cec17ef9b332d19"
+        },
+        "date": 1795982458856,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 2593.584,
+            "unit": "ns/block"
+          },
+          {
+            "name": "DSP load @48k/512",
+            "value": 0.024,
+            "unit": "%"
+          },
+          {
+            "name": "processBlock (running)",
+            "value": 3222.479,
             "unit": "ns/block"
           }
         ]
