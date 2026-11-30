@@ -21,7 +21,7 @@ int main()
 
     juce::AudioBuffer<float> buffer (2, bs);
     juce::MidiBuffer midi;                       // unused by this FX; processBlock takes one
-    auto* stop = proc.apvts.getParameter ("stop");
+    auto* stop = proc.getApvts().getParameter ("stop");
 
     const int    blocks = (int) (sr / bs) * 2;   // ~2 s of callbacks
     const double inc    = 2.0 * juce::MathConstants<double>::pi * 220.0 / sr;

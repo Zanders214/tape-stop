@@ -86,7 +86,9 @@ namespace Zanders
         const auto text = button.getButtonText();
         const float tw  = Fonts::width (font, text);
 
-        const float lampW = lamp == Lamp::toggle ? 8.0f * k : (lamp == Lamp::status ? 5.0f * k : 0.0f);
+        float lampW = 0.0f;
+        if (lamp == Lamp::toggle)      lampW = 8.0f * k;
+        else if (lamp == Lamp::status) lampW = 5.0f * k;
         const float gap   = lamp == Lamp::none ? 0.0f : 6.0f * k;
         const float left  = area.getCentreX() - (lampW + gap + tw) * 0.5f;
         const float cy    = area.getCentreY();
@@ -189,7 +191,7 @@ namespace Zanders
     void LookAndFeel::fillTextEditorBackground (juce::Graphics& g, int width, int height, juce::TextEditor& editor)
     {
         Draw::recess (g, juce::Rectangle (width, height).toFloat().withTrimmedBottom (1.0f), 2.0f * uiScale,
-                      editor.findColour (juce::TextEditor::backgroundColourId), theme(), uiScale, false, false);
+                      editor.findColour (juce::TextEditor::backgroundColourId), theme(), uiScale, { false, false });
     }
 
     void LookAndFeel::drawTextEditorOutline (juce::Graphics& g, int width, int height, juce::TextEditor& editor)
@@ -206,7 +208,7 @@ namespace Zanders
     void LookAndFeel::drawCornerResizer (juce::Graphics& g, int w, int h, bool, bool)
     {
         const auto& t = theme();
-        const float size = (float) juce::jmin (w, h);
+        const auto size = (float) juce::jmin (w, h);
         for (int step = 1; step <= 3; ++step)
         {
             const float i = 0.3f * (float) step;

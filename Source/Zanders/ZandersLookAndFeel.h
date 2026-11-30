@@ -65,9 +65,9 @@ namespace Zanders
         /** Draws a knob of `size` px centred on `centre`, pointing at `angle`. */
         void drawKnob (juce::Graphics&, juce::Point<float> centre, float size, float angle, bool dial);
 
+    private:
         float uiScale = 1.0f;
 
-    private:
         void themeChanged() override { applyTheme(); }
 
         static constexpr const char* lampKey = "zandersLamp";

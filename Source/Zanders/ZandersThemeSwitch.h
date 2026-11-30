@@ -37,7 +37,7 @@ namespace Zanders
             const auto tray = getLocalBounds().toFloat().withTrimmedBottom (juce::jmax (1.0f, s));
             Draw::recess (g, tray, 2.0f * s, t.window, t, s);
 
-            const int selected = (int) ThemeManager::get().getMode();
+            const auto selected = (int) ThemeManager::get().getMode();
             for (int i = 0; i < 3; ++i)
             {
                 const auto seg = segment (i, tray, s);

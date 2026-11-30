@@ -9,9 +9,9 @@ namespace Zanders
         juce::Colour black (float alpha) { return juce::Colours::black.withAlpha (alpha); }
     }
 
-    const Theme& Theme::light()
+    namespace
     {
-        static const Theme t = []
+        Theme makeLightTheme()
         {
             Theme l;
             l.isDark = false;
@@ -44,13 +44,18 @@ namespace Zanders
             l.knobDrop = 0.45f; l.knobDropBlur = 14.0f; l.knobRing = 0.0f;
             l.engrave = white (0.55f); l.engraveOffset = 1.0f;
             return l;
-        }();
+        }
+    }
+
+    const Theme& Theme::light()
+    {
+        static const Theme t = makeLightTheme();
         return t;
     }
 
-    const Theme& Theme::dark()
+    namespace
     {
-        static const Theme t = []
+        Theme makeDarkTheme()
         {
             Theme d;
             d.isDark = true;
@@ -83,7 +88,12 @@ namespace Zanders
             d.knobDrop = 0.7f; d.knobDropBlur = 16.0f; d.knobRing = 0.07f;
             d.engrave = black (0.6f); d.engraveOffset = -1.0f;
             return d;
-        }();
+        }
+    }
+
+    const Theme& Theme::dark()
+    {
+        static const Theme t = makeDarkTheme();
         return t;
     }
 

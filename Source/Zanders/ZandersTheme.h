@@ -22,33 +22,68 @@
 */
 namespace Zanders
 {
-    struct Theme
+    // Deliberately one flat table, field for field the design system's tokens
+    // (tokens.json); grouping it would break every `t.token` call site.
+    struct Theme // NOSONAR: cpp:S1820 (more than 20 fields) is intended here
     {
         bool isDark = false;
 
         // The plate
-        juce::Colour plateTop, plateMid, plateBottom, plateEdge;
-        juce::Colour brushLight, brushDark, bevelLight, grooveLine;
+        juce::Colour plateTop;
+        juce::Colour plateMid;
+        juce::Colour plateBottom;
+        juce::Colour plateEdge;
+        juce::Colour brushLight;
+        juce::Colour brushDark;
+        juce::Colour bevelLight;
+        juce::Colour grooveLine;
 
         // Ink on the plate
-        juce::Colour inkStrong, ink, inkMuted, inkWarn, brandRed;
+        juce::Colour inkStrong;
+        juce::Colour ink;
+        juce::Colour inkMuted;
+        juce::Colour inkWarn;
+        juce::Colour brandRed;
 
         // Keys, windows and grooves
-        juce::Colour keyTop, keyBottom, keyEdge, window, meterWindow, groove;
+        juce::Colour keyTop;
+        juce::Colour keyBottom;
+        juce::Colour keyEdge;
+        juce::Colour window;
+        juce::Colour meterWindow;
+        juce::Colour groove;
 
         // Knobs and faders
-        juce::Colour knurlHi, knurlLo, faderCapEdge, faderCapFace, faderCapLine;
+        juce::Colour knurlHi;
+        juce::Colour knurlLo;
+        juce::Colour faderCapEdge;
+        juce::Colour faderCapFace;
+        juce::Colour faderCapLine;
 
         // Screws
-        juce::Colour screwHi, screwMid, screwLo, screwSlot;
+        juce::Colour screwHi;
+        juce::Colour screwMid;
+        juce::Colour screwLo;
+        juce::Colour screwSlot;
 
         // LEDs and meters that change with the theme
-        juce::Colour ledSocket, meterLowOff, meterMidOff, meterHighOff;
+        juce::Colour ledSocket;
+        juce::Colour meterLowOff;
+        juce::Colour meterMidOff;
+        juce::Colour meterHighOff;
 
         // Shadows, as the alpha of black (or white) each one uses
-        float keyShine, keyPlateHighlight, keyDrop, keyDropBlur;
-        float recessInner, recessBevel, meterInner, meterBevel;
-        float knobDrop, knobDropBlur, knobRing;
+        float keyShine;
+        float keyPlateHighlight;
+        float keyDrop;
+        float keyDropBlur;
+        float recessInner;
+        float recessBevel;
+        float meterInner;
+        float meterBevel;
+        float knobDrop;
+        float knobDropBlur;
+        float knobRing;
         juce::Colour engrave;   // the engraved legend's shadow colour
         float engraveOffset;    // +1 px down (light) or -1 px up (dark)
 
@@ -136,7 +171,9 @@ namespace Zanders
     {
         struct Faces
         {
-            juce::Typeface::Ptr legendSemi, legendBold, readout;
+            juce::Typeface::Ptr legendSemi;
+            juce::Typeface::Ptr legendBold;
+            juce::Typeface::Ptr readout;
         };
 
         /** The embedded faces, loaded once (defined in ZandersTheme.cpp). */
