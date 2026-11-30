@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795982459424,
+  "lastUpdate": 1796030384484,
   "repoUrl": "https://github.com/Zanders214/tape-stop",
   "entries": {
     "Tape Stop DSP": [
@@ -345,6 +345,45 @@ window.BENCHMARK_DATA = {
           {
             "name": "processBlock (running)",
             "value": 3222.479,
+            "unit": "ns/block"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "152227414+Zanders214@users.noreply.github.com",
+            "name": "Dennis Zanders",
+            "username": "Zanders214"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "bd8e5498c8a189490f79938f234696e29bf099be",
+          "message": "Merge pull request #16 from Zanders214/fix/sonar-code-smells\n\nClear the open SonarCloud findings on dev",
+          "timestamp": "2026-11-30T10:17:13+01:00",
+          "tree_id": "122617108af56569681fa70038e827d9a7e139a6",
+          "url": "https://github.com/Zanders214/tape-stop/commit/bd8e5498c8a189490f79938f234696e29bf099be"
+        },
+        "date": 1796030383947,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 2140.857,
+            "unit": "ns/block"
+          },
+          {
+            "name": "DSP load @48k/512",
+            "value": 0.02,
+            "unit": "%"
+          },
+          {
+            "name": "processBlock (running)",
+            "value": 2678.689,
             "unit": "ns/block"
           }
         ]
