@@ -38,7 +38,7 @@ int main (int argc, char** argv)
         }
     };
 
-    auto* stopParam = proc.apvts.getParameter ("stop");
+    auto* stopParam = proc.getApvts().getParameter ("stop");
 
     // Drive `blocks` blocks of audio to settle the engine into a target state.
     double ph = 1.0;

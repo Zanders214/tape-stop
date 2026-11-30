@@ -58,12 +58,21 @@ namespace Zanders::Draw
     }
 
     //==============================================================================
+    /** How a recess is cut: `deep` is the LED meter's deeper window; `outline`
+        draws the key-edge line round it. */
+    struct RecessStyle
+    {
+        bool deep    = false;
+        bool outline = true;
+    };
+
     /** Something cut into the plate (a black window, a groove, a switch tray):
         the plate's bevel under it, the fill, an inner shadow from the top edge,
-        and a key-edge outline. `deep` is the LED meter's deeper window. */
+        and a key-edge outline. */
     inline void recess (juce::Graphics& g, juce::Rectangle<float> r, float radius, juce::Colour fill,
-                        const Theme& t, float s, bool deep = false, bool outline = true)
+                        const Theme& t, float s, RecessStyle style = {})
     {
+        const bool deep = style.deep;
         const float w = hairline (s);
         g.setColour (juce::Colours::white.withAlpha (deep ? t.meterBevel : t.recessBevel));
         g.fillRoundedRectangle (r.translated (0.0f, w), radius);
@@ -82,7 +91,7 @@ namespace Zanders::Draw
             g.fillRect (r.withHeight (depth));
         }
 
-        if (outline)
+        if (style.outline)
         {
             g.setColour (t.keyEdge);
             g.drawRoundedRectangle (r.reduced (w * 0.5f), radius, w);
@@ -368,7 +377,7 @@ namespace Zanders::Draw
                     draw (g, centre, skirtD, capD, t);
                     return;
                 }
-                const int pixels = (int) std::ceil (size * scale);
+                const auto pixels = (int) std::ceil (size * scale);
                 image = juce::Image (juce::Image::ARGB, pixels, pixels, true);
                 juce::Graphics ig (image);
                 ig.addTransform (juce::AffineTransform::scale (scale));
@@ -388,7 +397,7 @@ namespace Zanders::Draw
     class PlateCache
     {
     public:
-        void draw (juce::Graphics& g, juce::Rectangle<int> bounds, const Theme& t, float s)
+        void draw (const juce::Graphics& g, juce::Rectangle<int> bounds, const Theme& t, float s)
         {
             const float scale = juce::jmax (1.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
             if (image.isNull() || bounds != lastBounds || ! juce::exactlyEqual (scale, lastScale) || t.isDark != lastDark)
@@ -421,7 +430,7 @@ namespace Zanders::Draw
     {
         const float grooveH = 6.0f * s;
         const auto groove = r.withSizeKeepingCentre (r.getWidth(), grooveH);
-        recess (g, groove, grooveH * 0.5f, t.groove, t, s, false, false);
+        recess (g, groove, grooveH * 0.5f, t.groove, t, s, { false, false });
 
         const float capW = 12.0f * s;
         const float capH = juce::jmin (20.0f * s, r.getHeight());

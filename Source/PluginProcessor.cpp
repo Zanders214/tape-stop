@@ -98,7 +98,7 @@ void TapeStopAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 
 juce::AudioProcessorEditor* TapeStopAudioProcessor::createEditor()
 {
-    return new TapeStopAudioProcessorEditor (*this);
+    return new TapeStopAudioProcessorEditor (*this); // NOSONAR: JUCE takes ownership of the raw pointer it asks for
 }
 
 void TapeStopAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
@@ -107,7 +107,7 @@ void TapeStopAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         copyXmlToBinary (*xml, destData);
 }
 
-void TapeStopAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
+void TapeStopAudioProcessor::setStateInformation (const void* data, int sizeInBytes) // NOSONAR: JUCE's signature
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
         if (xml->hasTagName (apvts.state.getType()))
@@ -117,5 +117,5 @@ void TapeStopAudioProcessor::setStateInformation (const void* data, int sizeInBy
 // This creates new instances of the plugin.
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
-    return new TapeStopAudioProcessor();
+    return new TapeStopAudioProcessor(); // NOSONAR: the JUCE plug-in entry point returns an owning raw pointer
 }

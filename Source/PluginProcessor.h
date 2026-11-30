@@ -16,14 +16,19 @@ public:
     ~TapeStopAudioProcessor() override = default;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
-    void releaseResources() override {}
+    void releaseResources() override
+    {
+        // Nothing to free: the engine's buffers are reused until the next prepareToPlay.
+    }
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+
+    using juce::AudioProcessor::processBlock;   // keep the double-precision overload visible
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
 
-    const juce::String getName() const override { return JucePlugin_Name; }
+    const juce::String getName() const override { return JucePlugin_Name; } // NOSONAR: JUCE's signature returns const String
 
     bool acceptsMidi() const override  { return false; }
     bool producesMidi() const override { return false; }
@@ -32,15 +37,21 @@ public:
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
+    void setCurrentProgram (int) override
+    {
+        // Single program: there is nothing to switch to.
+    }
+    const juce::String getProgramName (int) override { return {}; } // NOSONAR: JUCE's signature returns const String
+    void changeProgramName (int, const juce::String&) override
+    {
+        // Single, unnamed program: renaming is not supported.
+    }
 
     void getStateInformation (juce::MemoryBlock& destData) override;
-    void setStateInformation (const void* data, int sizeInBytes) override;
+    void setStateInformation (const void* data, int sizeInBytes) override; // NOSONAR: JUCE's signature takes const void*
 
-    // Parameter tree, public so the editor can attach to it.
-    juce::AudioProcessorValueTreeState apvts;
+    /** The parameter tree, for the editor's attachments. */
+    juce::AudioProcessorValueTreeState& getApvts() noexcept { return apvts; }
 
     // Live engine state for the editor (read-only, thread-safe). Not parameters:
     // these are derived DSP state, polled by the editor's animation timer.
@@ -51,7 +62,9 @@ public:
     static constexpr double maxStopTimeSeconds = 5.0;
 
 private:
-    juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+    static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+
+    juce::AudioProcessorValueTreeState apvts;
 
     TapeStopEngine engine;
 

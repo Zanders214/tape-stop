@@ -150,11 +150,11 @@ TapeStopAudioProcessorEditor::TapeStopAudioProcessorEditor (TapeStopAudioProcess
     addAndMakeVisible (stopButton);
     addAndMakeVisible (returnToggle);
 
-    stopAttachment      = std::make_unique<APVTS::ButtonAttachment> (processorRef.apvts, "stop",       stopButton);
-    returnAttachment    = std::make_unique<APVTS::ButtonAttachment> (processorRef.apvts, "returnMode", returnToggle);
-    stopTimeAttachment  = std::make_unique<APVTS::SliderAttachment> (processorRef.apvts, "stopTime",   stopTimeSlider);
-    startTimeAttachment = std::make_unique<APVTS::SliderAttachment> (processorRef.apvts, "startTime",  startTimeSlider);
-    curveAttachment     = std::make_unique<APVTS::SliderAttachment> (processorRef.apvts, "curve",      curveSlider);
+    stopAttachment      = std::make_unique<APVTS::ButtonAttachment> (processorRef.getApvts(), "stop",       stopButton);
+    returnAttachment    = std::make_unique<APVTS::ButtonAttachment> (processorRef.getApvts(), "returnMode", returnToggle);
+    stopTimeAttachment  = std::make_unique<APVTS::SliderAttachment> (processorRef.getApvts(), "stopTime",   stopTimeSlider);
+    startTimeAttachment = std::make_unique<APVTS::SliderAttachment> (processorRef.getApvts(), "startTime",  startTimeSlider);
+    curveAttachment     = std::make_unique<APVTS::SliderAttachment> (processorRef.getApvts(), "curve",      curveSlider);
 
     setResizable (true, false);
     setResizeLimits ((int) designWidth, (int) designHeight,
@@ -410,7 +410,7 @@ void TapeStopAudioProcessorEditor::drawMeter (juce::Graphics& g, const Zanders::
     g.setFont (Fonts::readout (10.0f * s));
     Draw::engravedText (g, "CURVE " + curveLabel (curve), L.meterLabel, juce::Justification::centredRight, t.inkMuted, t, s);
 
-    Draw::recess (g, L.meter, 4.0f * s, t.meterWindow, t, s, true, false);
+    Draw::recess (g, L.meter, 4.0f * s, t.meterWindow, t, s, { true, false });
 
     // 30 columns that follow the slowdown curve, lit up to where the tape is
     // in its wind-down: the lit / unlit boundary is the cursor.
@@ -438,7 +438,7 @@ void TapeStopAudioProcessorEditor::drawMeter (juce::Graphics& g, const Zanders::
             g.fillRect (column.expanded (1.0f * s));
         }
         g.setColour (c);
-        const int segments = (int) std::ceil ((h - 0.01f) / step);
+        const auto segments = (int) std::ceil ((h - 0.01f) / step);
         for (int k = 0; k < segments; ++k)
         {
             const float yb  = inner.getBottom() - (float) k * step;

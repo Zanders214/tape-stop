@@ -75,7 +75,7 @@ public:
         channels.assign ((size_t) juce::jmax (1, numChannels),
                          std::vector<float> ((size_t) bufferSize, 0.0f));
 
-        resyncInc = 1000.0 / (kResyncFadeMs * sr);
+        resync.inc = 1000.0 / (kResyncFadeMs * sr);
 
         reset();
     }
@@ -91,12 +91,12 @@ public:
         phase      = 0.0;
         speed      = 1.0;
 
-        speedPhase = -1.0;          // force advanceRamp to recompute on first use
-        speedCurve = -1.0f;
-        cachedGain = 1.0f;
+        cache.phase = -1.0;         // force advanceRamp to recompute on first use
+        cache.curve = -1.0f;
+        cache.gain  = 1.0f;
 
-        resyncActive = false;
-        resyncX      = 0.0;
+        resync.active = false;
+        resync.x      = 0.0;
 
         speedPublished.store (1.0f, std::memory_order_relaxed);
         phasePublished.store (0.0f, std::memory_order_relaxed);
@@ -146,35 +146,14 @@ public:
             for (int ch = 0; ch < numCh; ++ch)
                 channels[(size_t) ch][(size_t) w] = buffer.getSample (ch, s);
 
-            // 2) Read each channel at the shared fractional position (linear interp).
-            const long long i0   = (long long) std::floor (readPos);
-            const float     frac = (float) (readPos - (double) i0);
-            const long long a0   = i0 & mask;
-            const long long a1   = (i0 + 1) & mask;
-
             // Fade to silence over the last few percent of the ramp so a fully
             // stopped tape lands on clean silence rather than a held DC tone.
             // gain is a pure function of speed and is recomputed only when speed
             // changes (in advanceRamp / on Snap), so steady states cost nothing here.
-            const float gain = cachedGain;
+            const float gain = cache.gain;
 
-            for (int ch = 0; ch < numCh; ++ch)
-            {
-                const auto& buf = channels[(size_t) ch];
-                const float v   = buf[(size_t) a0] + frac * (buf[(size_t) a1] - buf[(size_t) a0]);
-                float out       = v * gain;
-
-                // While resyncing, blend towards the live input (the sample just
-                // written at w). The reader keeps advancing at <= unity speed
-                // underneath, so nothing is ever replayed pitched up.
-                if (resyncActive)
-                {
-                    const float x = (float) resyncX;
-                    out = out + x * (buf[(size_t) w] - out);
-                }
-
-                buffer.setSample (ch, s, out);
-            }
+            // 2) Read each channel at the shared fractional position.
+            readSample (buffer, numCh, s, w, gain);
 
             // 3) Advance writer (by 1) and reader. While Stop is released the
             //    reader must close the lag it built up so the effect returns to
@@ -184,74 +163,14 @@ public:
 
             double readInc = speed;   // curve/ramp-driven base rate, in [0, 1]
 
-            if (! engaged && ! resyncActive)
-            {
-                const double gap = (double) writeIndex - readPos; // samples behind live
+            if (! engaged && ! resync.active)
+                startReturn (gain, readInc);
 
-                if (returnMode == ReturnMode::Snap && gain <= kSnapSilenceGain)
-                {
-                    // Fully (or near) stopped: output is silent, so we can jump
-                    // straight to the live edge and resume at full speed with no
-                    // click. The Start Time ramp is intentionally bypassed here.
-                    readPos = (double) writeIndex;
-                    phase   = 0.0;
-                    speed   = 1.0;
-                    readInc = 0.0;
-                    speedPhase = -1.0;   // invalidate cache: advanceRamp re-derives speed
-                    cachedGain = 1.0f;   // resumes at unity
-                }
-                else if (gap > 1.0
-                         && (returnMode == ReturnMode::Snap || phase <= 0.0))
-                {
-                    // Snap-released-while-audible, or SpinUp back at full speed
-                    // with lag left over: crossfade to the live edge. Reading
-                    // faster than the writer to catch up would replay the buffer
-                    // pitched up (the "squeal on quick resume" bug), so the gap
-                    // is closed by the fade instead of by over-speed reading.
-                    resyncActive = true;
-                    resyncX      = 0.0;
-                }
-            }
-
-            if (resyncActive)
-            {
-                // Re-engaging mid-fade (rapid automation) rewinds the fade back
-                // onto the tape reader, so a stop can interrupt a resume without
-                // any discontinuity.
-                resyncX += engaged ? -resyncInc : resyncInc;
-
-                if (resyncX >= 1.0)
-                {
-                    // Fully on the live signal: lock the reader to the write head
-                    // and resume transparent passthrough.
-                    resyncActive = false;
-                    resyncX      = 0.0;
-                    readPos      = (double) writeIndex;
-                    readInc      = 0.0;
-                    phase        = 0.0;
-                    speed        = 1.0;
-                    speedPhase   = -1.0;
-                    cachedGain   = 1.0f;
-                }
-                else if (resyncX <= 0.0)
-                {
-                    resyncActive = false;
-                    resyncX      = 0.0;
-                }
-            }
+            if (resync.active)
+                advanceResync (readInc);
 
             readPos += readInc;
-
-            // Keep the reader within the ring: never let it fall further behind
-            // than maxLag (bounds the buffer when Stop is held a long time).
-            const double minReadPos = (double) (writeIndex - maxLag);
-            if (readPos < minReadPos)
-                readPos = minReadPos;
-
-            // Once spun back up and caught up, hard-lock to unity so we sit
-            // exactly on the write head (no fractional drift, bit-transparent).
-            if (! engaged && phase <= 0.0 && (double) writeIndex - readPos <= 1.0)
-                readPos = (double) writeIndex;
+            keepReaderInRange();
 
             // 4) Advance the control ramp, then map phase -> speed via the curve.
             advanceRamp();
@@ -263,11 +182,109 @@ public:
     }
 
 private:
+    /** Writes the output for sample `s`: each channel read at the shared
+        fractional position (linear interpolation), scaled by `gain`. */
+    void readSample (juce::AudioBuffer<float>& buffer, int numCh, int s, long long w, float gain) const noexcept
+    {
+        const auto  i0   = (long long) std::floor (readPos);
+        const auto  frac = (float) (readPos - (double) i0);
+        const auto  a0   = (size_t) (i0 & mask);
+        const auto  a1   = (size_t) ((i0 + 1) & mask);
+
+        for (int ch = 0; ch < numCh; ++ch)
+        {
+            const auto& buf = channels[(size_t) ch];
+            const float v   = buf[a0] + frac * (buf[a1] - buf[a0]);
+            float out       = v * gain;
+
+            // While resyncing, blend towards the live input (the sample just
+            // written at w). The reader keeps advancing at <= unity speed
+            // underneath, so nothing is ever replayed pitched up.
+            if (resync.active)
+            {
+                const auto x = (float) resync.x;
+                out = out + x * (buf[(size_t) w] - out);
+            }
+
+            buffer.setSample (ch, s, out);
+        }
+    }
+
+    /** Stop is released and no resync is running: rejoin the live edge. */
+    void startReturn (float gain, double& readInc) noexcept
+    {
+        const double gap = (double) writeIndex - readPos; // samples behind live
+
+        if (returnMode == ReturnMode::Snap && gain <= kSnapSilenceGain)
+        {
+            // Fully (or near) stopped: output is silent, so we can jump
+            // straight to the live edge and resume at full speed with no
+            // click. The Start Time ramp is intentionally bypassed here.
+            readPos = (double) writeIndex;
+            phase   = 0.0;
+            speed   = 1.0;
+            readInc = 0.0;
+            cache.phase = -1.0;   // invalidate cache: advanceRamp re-derives speed
+            cache.gain  = 1.0f;   // resumes at unity
+        }
+        else if (gap > 1.0 && (returnMode == ReturnMode::Snap || phase <= 0.0))
+        {
+            // Snap-released-while-audible, or SpinUp back at full speed
+            // with lag left over: crossfade to the live edge. Reading
+            // faster than the writer to catch up would replay the buffer
+            // pitched up (the "squeal on quick resume" bug), so the gap
+            // is closed by the fade instead of by over-speed reading.
+            resync.active = true;
+            resync.x      = 0.0;
+        }
+    }
+
+    /** Moves the resync crossfade on by one sample. */
+    void advanceResync (double& readInc) noexcept
+    {
+        // Re-engaging mid-fade (rapid automation) rewinds the fade back
+        // onto the tape reader, so a stop can interrupt a resume without
+        // any discontinuity.
+        resync.x += engaged ? -resync.inc : resync.inc;
+
+        if (resync.x >= 1.0)
+        {
+            // Fully on the live signal: lock the reader to the write head
+            // and resume transparent passthrough.
+            resync.active = false;
+            resync.x      = 0.0;
+            readPos       = (double) writeIndex;
+            readInc       = 0.0;
+            phase         = 0.0;
+            speed         = 1.0;
+            cache.phase   = -1.0;
+            cache.gain    = 1.0f;
+        }
+        else if (resync.x <= 0.0)
+        {
+            resync.active = false;
+            resync.x      = 0.0;
+        }
+    }
+
+    /** Keeps the reader inside the ring, and locks it to the write head once
+        it has caught up. */
+    void keepReaderInRange() noexcept
+    {
+        // Never let it fall further behind than maxLag (bounds the buffer
+        // when Stop is held a long time).
+        if (const auto minReadPos = (double) (writeIndex - maxLag); readPos < minReadPos)
+            readPos = minReadPos;
+
+        // Once spun back up and caught up, hard-lock to unity so we sit
+        // exactly on the write head (no fractional drift, bit-transparent).
+        if (! engaged && phase <= 0.0 && (double) writeIndex - readPos <= 1.0)
+            readPos = (double) writeIndex;
+    }
+
     void advanceRamp() noexcept
     {
-        const double target = engaged ? 1.0 : 0.0;
-
-        if (phase < target)
+        if (const double target = engaged ? 1.0 : 0.0; phase < target)
         {
             const double inc = 1000.0 / (stopMs * sr);   // 0 -> 1 over stopMs
             phase = juce::jmin (target, phase + inc);
@@ -281,13 +298,13 @@ private:
         // speed (and the gain derived from it) is a pure function of (phase, curve).
         // Recompute the transcendental only when one of those actually changed —
         // steady running (phase=0) and steady stopped (phase=1) then skip it entirely.
-        if (phase != speedPhase || curve != speedCurve)
+        if (! juce::exactlyEqual (phase, cache.phase) || ! juce::exactlyEqual (curve, cache.curve))
         {
             const double exponent = 1.0 + (double) curve * kCurveExp;
             speed = std::pow (1.0 - phase, exponent);
-            speedPhase = phase;
-            speedCurve = curve;
-            cachedGain = (speed >= kFadeStart) ? 1.0f : (float) (speed / kFadeStart);
+            cache.phase = phase;
+            cache.curve = curve;
+            cache.gain  = (speed >= kFadeStart) ? 1.0f : (float) (speed / kFadeStart);
         }
     }
 
@@ -311,15 +328,23 @@ private:
     // Cache for the speed/gain curve: recompute std::pow only when (phase, curve)
     // change, so steady running/stopped states pay nothing per sample. Updated
     // wherever speed is written (advanceRamp, the Snap branch, reset).
-    double    speedPhase  = -1.0; // phase `speed` was last computed for (-1 = force)
-    float     speedCurve  = -1.0f;// curve `speed` was last computed for
-    float     cachedGain  = 1.0f; // gain = f(speed)
+    struct SpeedCache
+    {
+        double phase = -1.0;   // phase `speed` was last computed for (-1 = force)
+        float  curve = -1.0f;  // curve `speed` was last computed for
+        float  gain  = 1.0f;   // gain = f(speed)
+    };
+    SpeedCache cache;
 
     // Resync crossfade: blends the (lagging) tape reader into the live input on
     // release, then locks the reader to the write head. 0 = all tape, 1 = all live.
-    bool      resyncActive = false;
-    double    resyncX      = 0.0;
-    double    resyncInc    = 1000.0 / (kResyncFadeMs * 44100.0); // per-sample step
+    struct Resync
+    {
+        bool   active = false;
+        double x      = 0.0;
+        double inc    = 1000.0 / (kResyncFadeMs * 44100.0); // per-sample step
+    };
+    Resync resync;
 
     bool       engaged    = false;
     ReturnMode returnMode = ReturnMode::Snap;
