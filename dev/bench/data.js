@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796030384484,
+  "lastUpdate": 1796130894680,
   "repoUrl": "https://github.com/Zanders214/tape-stop",
   "entries": {
     "Tape Stop DSP": [
@@ -384,6 +384,45 @@ window.BENCHMARK_DATA = {
           {
             "name": "processBlock (running)",
             "value": 2678.689,
+            "unit": "ns/block"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "152227414+Zanders214@users.noreply.github.com",
+            "name": "Dennis Zanders",
+            "username": "Zanders214"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "b25efc6f1674748b69dd7907f81acee8e5e8ea47",
+          "message": "Merge pull request #17 from Zanders214/feat/presets\n\nAdd presets and redraw the transport as a reel-to-reel",
+          "timestamp": "2026-12-01T14:12:00+01:00",
+          "tree_id": "f1bde62dd2edd7ec24ed938458cb4166bf105cd1",
+          "url": "https://github.com/Zanders214/tape-stop/commit/b25efc6f1674748b69dd7907f81acee8e5e8ea47"
+        },
+        "date": 1796130894260,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 2648.633,
+            "unit": "ns/block"
+          },
+          {
+            "name": "DSP load @48k/512",
+            "value": 0.025,
+            "unit": "%"
+          },
+          {
+            "name": "processBlock (running)",
+            "value": 3661.389,
             "unit": "ns/block"
           }
         ]
