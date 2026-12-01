@@ -164,9 +164,13 @@ start it by hand from the Actions tab (Build > Run workflow).
 The test and performance workflows still run on every pull request as well as on
 pushes: `.github/workflows/quality.yml` runs the audio thread under clang's
 **RealtimeSanitizer** and a strict in-process pluginval on Linux,
-`.github/workflows/perf.yml` tracks `processBlock` timing with **nanobench**, and
-the SonarQube workflow below runs every unit test.
-The matrix is Windows-only to conserve private-repo Actions minutes (macOS bills
+`.github/workflows/perf.yml` times `processBlock` with **nanobench**, and the
+SonarQube workflow below runs every unit test. On a pull request the benchmark
+builds the base branch too and times both on the same runner, failing at 1.5× the
+base; shared runners differ too much between machines to compare against a stored
+result. Pushes to `dev` / `main` add to the long-term trend on `gh-pages`.
+
+The Windows build matrix is Windows-only to conserve private-repo Actions minutes (macOS bills
 at 10× per minute, Linux at 1×); cross-platform compilation and the DSP tests on
 Linux are still covered by the SonarQube workflow below. macOS builds are
 produced locally — see [Building](#building), which also packages the `.pkg`

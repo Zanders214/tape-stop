@@ -17,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest          # single runner only — cross-OS numbers aren't comparable
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0              # a PR also builds its base commit, below
 
       - name: JUCE Linux deps
         run: |
@@ -34,8 +36,7 @@ jobs:
         run: cmake --build build --target perf_bench --parallel
 
       # Shared runners come on more than one CPU model, and the timings differ
-      # by up to ~1.6x between them. Print which one this run got, so an alert
-      # can be told apart from a change of machine.
+      # by up to ~1.6x between them. Print which one this run got.
       - name: Runner CPU
         run: lscpu | grep -E 'Model name|^CPU\(s\)' || true
 
@@ -45,7 +46,33 @@ jobs:
           BIN=$(find build -type f -name perf_bench -path '*_artefacts*' | head -1)
           xvfb-run -a "$BIN" bench_result.json
 
+      # --- Pull requests: compare with the base branch on THIS runner ----------
+      # The stored trend comes from earlier runs on whatever machine they got, so
+      # comparing a PR against it fails on a change of machine (or of where the
+      # linker put the code) as readily as on a slower audio path. Instead, build
+      # the base commit here too and time both, interleaved, three times each.
+      - name: Build the base branch's perf_bench
+        if: github.event_name == 'pull_request'
+        run: |
+          git worktree add ../base ${{ github.event.pull_request.base.sha }}
+          cmake -S ../base -B build-base -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DTAPESTOP_BUILD_BENCH=ON -DTAPESTOP_BUILD_TESTS=OFF -DJUCE_PATH="$PWD/build/_deps/juce-src"
+          cmake --build build-base --target perf_bench --parallel
+
+      - name: Compare with the base branch
+        if: github.event_name == 'pull_request'
+        run: |
+          HEAD_BIN=$(find build -type f -name perf_bench -path '*_artefacts*' | head -1)
+          BASE_BIN=$(find build-base -type f -name perf_bench -path '*_artefacts*' | head -1)
+          for i in 1 2 3; do
+            xvfb-run -a "$BASE_BIN" "base-$i.json"
+            xvfb-run -a "$HEAD_BIN" "head-$i.json"
+          done
+          python3 .github/scripts/compare_bench.py 1.5 base-*.json -- head-*.json
+
+      # --- Pushes to dev / main: the long-term trend on gh-pages ---------------
       - uses: benchmark-action/github-action-benchmark@v1
+        if: github.event_name != 'pull_request'
         with:
           name: Tape Stop DSP
           tool: customSmallerIsBetter
@@ -53,7 +80,6 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           gh-pages-branch: gh-pages
           benchmark-data-dir-path: dev/bench
-          # publish trend data only from integration branches; PRs just compare + comment
           auto-push: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' }}
           comment-on-alert: true
           fail-on-alert: true
