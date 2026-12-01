@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796138759761,
+  "lastUpdate": 1796138891814,
   "repoUrl": "https://github.com/Zanders214/tape-stop",
   "entries": {
     "Tape Stop DSP": [
@@ -579,6 +579,45 @@ window.BENCHMARK_DATA = {
           {
             "name": "processBlock (running)",
             "value": 2909.283,
+            "unit": "ns/block"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "152227414+Zanders214@users.noreply.github.com",
+            "name": "Dennis Zanders",
+            "username": "Zanders214"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "ef2c82495671a57507f8946d7e123253559abc89",
+          "message": "Merge pull request #22 from Zanders214/ci/bench-same-runner-on-push\n\nCI: compare a push's benchmark with the commit before, on the same runner",
+          "timestamp": "2026-12-01T16:21:00+01:00",
+          "tree_id": "62940d93ec143fdd107767956a20ef940d039e0f",
+          "url": "https://github.com/Zanders214/tape-stop/commit/ef2c82495671a57507f8946d7e123253559abc89"
+        },
+        "date": 1796138891524,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 2342.467,
+            "unit": "ns/block"
+          },
+          {
+            "name": "DSP load @48k/512",
+            "value": 0.022,
+            "unit": "%"
+          },
+          {
+            "name": "processBlock (running)",
+            "value": 2979.335,
             "unit": "ns/block"
           }
         ]
