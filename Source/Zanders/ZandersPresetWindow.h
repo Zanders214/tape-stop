@@ -206,7 +206,7 @@ namespace Zanders
         PresetWindow (Zanders Plugins Designs): the black window in the header,
         an arrow at each end. The name of the preset in use (PRESETS before
         there is one) sits between the arrows; they load the one before or
-        after it, round from the last to the first. The name opens the
+        after it in the library (Init, then A-Z), round the ends. The name opens the
         PresetsPanel over the editor, whose keys save (asking for a name),
         update, delete (asking first), import and export preset files and show
         the folder.
@@ -304,25 +304,26 @@ namespace Zanders
         juce::Button& nextArrow() noexcept     { return next; }
         juce::Button& nameKey() noexcept       { return name; }
 
-        /** Loads the preset `delta` places from the one in use (round the
-            ends); with none in use, the first going forward or the last going back. */
+        /** Loads the preset `delta` places from the one in use, in the
+            library's order: Init, then every preset A-Z, round the ends. So
+            with none in use (Init), › loads the first preset and ‹ the last. */
         void step (int delta)
         {
             presets.installFactoryPresets();   // the first time only
             const auto files = presets.getPresets();
-            if (files.isEmpty())
-                return;
-            int index = -1;
+
+            // Place 0 is Init; a name that isn't in the folder counts as Init too.
+            int index = 0;
             for (int i = 0; i < files.size(); ++i)
                 if (files[i].getFileNameWithoutExtension() == presets.getCurrentName())
-                    index = i;
-            const int count = files.size();
-            int to = 0;
-            if (index >= 0)
-                to = ((index + delta) % count + count) % count;
-            else if (delta < 0)
-                to = count - 1;
-            report (presets.load (files[to]), "Couldn't load that preset");
+                    index = i + 1;
+            const int count = files.size() + 1;
+            const int to    = ((index + delta) % count + count) % count;
+
+            if (to == 0)
+                presets.loadInit();
+            else
+                report (presets.load (files[to - 1]), "Couldn't load that preset");
             refresh();
         }
 
