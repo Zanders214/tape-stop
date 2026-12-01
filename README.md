@@ -155,9 +155,18 @@ packages are not needed.)
 
 ## CI
 
+Pull requests run only the **SonarQube** workflow below, which builds on Linux,
+runs every unit test and enforces the Quality Gate. The build, benchmark and
+real-time-safety workflows run on pushes to `dev` / `main`, so on everything that
+merges; each can also be started by hand from the Actions tab for a PR that needs
+it first (say, one that touches the audio path or Windows-specific code).
+
 `.github/workflows/build.yml` builds the **Windows** VST3 on pushes to `dev` /
-`main` and on pull requests, runs the DSP and preset tests (`ctest`), validates the
-plugin with **pluginval**, and uploads the binary as a downloadable artifact.
+`main`, runs the DSP and preset tests (`ctest`), validates the plugin with
+**pluginval**, and uploads the binary as a downloadable artifact.
+`.github/workflows/quality.yml` runs the audio thread under clang's
+**RealtimeSanitizer** and a strict in-process pluginval on Linux, and
+`.github/workflows/perf.yml` tracks `processBlock` timing with **nanobench**.
 The matrix is Windows-only to conserve private-repo Actions minutes (macOS bills
 at 10× per minute, Linux at 1×); cross-platform compilation and the DSP tests on
 Linux are still covered by the SonarQube workflow below. macOS builds are

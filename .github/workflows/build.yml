@@ -1,12 +1,12 @@
 name: Build
 
 on:
+  # Only what lands on the integration branches is built. Pull requests are
+  # covered by the SonarQube workflow, which compiles on Linux and runs every
+  # unit test; run this one by hand (Actions > Build > Run workflow) for a PR
+  # that needs a Windows build before it merges.
   push:
-    # Only build the integration branches on push. Feature branches are covered
-    # by the pull_request trigger below, which avoids both throwaway WIP builds
-    # and the duplicate push+PR build of the same commit.
     branches: [dev, main]
-  pull_request:
   workflow_dispatch:
 
 # A newer commit on the same branch/PR cancels an in-flight build for that ref,
