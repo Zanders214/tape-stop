@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796135144248,
+  "lastUpdate": 1796136672123,
   "repoUrl": "https://github.com/Zanders214/tape-stop",
   "entries": {
     "Tape Stop DSP": [
@@ -501,6 +501,45 @@ window.BENCHMARK_DATA = {
           {
             "name": "processBlock (running)",
             "value": 2923.109,
+            "unit": "ns/block"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "152227414+Zanders214@users.noreply.github.com",
+            "name": "Dennis Zanders",
+            "username": "Zanders214"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "71b1e96d35c0e1340cfdc584d0dd65ddf519046e",
+          "message": "Merge pull request #20 from Zanders214/chore/release-0.2.0\n\nBump the version to 0.2.0",
+          "timestamp": "2026-12-01T15:46:09+01:00",
+          "tree_id": "b109546781d134c82cfff3e7fc7fdc0467ec5a58",
+          "url": "https://github.com/Zanders214/tape-stop/commit/71b1e96d35c0e1340cfdc584d0dd65ddf519046e"
+        },
+        "date": 1796136671646,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 3537.553,
+            "unit": "ns/block"
+          },
+          {
+            "name": "DSP load @48k/512",
+            "value": 0.033,
+            "unit": "%"
+          },
+          {
+            "name": "processBlock (running)",
+            "value": 4401.515,
             "unit": "ns/block"
           }
         ]
