@@ -5,6 +5,7 @@ on:
     branches: [ main, dev ]
   pull_request:
     branches: [ main, dev ]
+  workflow_dispatch:
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -13,7 +14,9 @@ jobs:
   # ---------------------------------------------------------------------------
   rtsan:
     name: RealtimeSanitizer
-    runs-on: ubuntu-latest
+    # Pinned: apt.llvm.org (llvm.sh) has no clang-20 repo for newer Ubuntu
+    # releases, so ubuntu-latest broke this job when it moved past 24.04.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 

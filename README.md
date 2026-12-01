@@ -7,6 +7,12 @@ silence — like powering off a tape machine or a turntable. Release it and the
 tape spins back up to full speed. It's a classic transition / build effect for
 electronic and hip-hop production, and works in Ableton Live or any VST3/AU host.
 
+The user manual is [`docs/manual/index.html`](docs/manual/index.html): open it
+in a browser. It covers installing, every control with its range and default,
+the lights and the wind-down meter, the two return modes, presets and
+troubleshooting. When you change a control or a default, update the manual in
+the same pull request.
+
 ## Parameters
 
 | Control      | What it does                                                        |
@@ -19,15 +25,53 @@ electronic and hip-hop production, and works in Ableton Live or any VST3/AU host
 
 ## User interface
 
-The editor is the **"Neon Cassette"** panel: a dark rounded panel with a cassette
-graphic whose two hubs spin and slow with the tape, a spectrum tape-speed bar, a
-big **STOP / STOPPING** button, a live **slowdown-curve** histogram with a playhead,
-and **Stop Time / Start Time / Curve** sliders plus a subtle **Return** (Snap / Spin
-Up) toggle. Everything is drawn with native JUCE (`paint()` + a custom
-`LookAndFeel`); a 60 Hz timer reads the engine's live `speed` / `phase` to drive the
-hubs, bar, speed read-out, and playhead. The two UI fonts (Space Grotesk + JetBrains
-Mono, both OFL) are embedded as `BinaryData` — see [`Fonts/`](Fonts/). The window is
-360 × 693 and resizes proportionally.
+The editor uses the **Zanders Plugins Designs** rack look shared by every Zanders
+plugin: a brushed-aluminium faceplate (black anodised in dark mode) with corner
+screws and engraved legends. Top to bottom: the wordmark, the preset window and the
+**Light / Dark / Auto** theme switch; a reel-to-reel transport window (a full supply reel, a part-filled take-up reel, the tape running over two guides and the head) whose reels spin and slow with the
+tape; an LED strip (**SPD** green = tape speed, **BRK** red = stopping, **RET** blue =
+spinning back up); the latching **STOP** key; the **Return** keys (Spin Up / Snap);
+the **wind-down** curve as a segmented LED meter lit up to where the tape is; and
+**Stop / Start / Curve** faders. Auto follows the computer's dark-mode setting; the
+choice is saved once per user and shared by every Zanders plugin.
+
+Everything is drawn with native JUCE (`paint()` + a custom `LookAndFeel`). The
+design-system parts live in the plugin-neutral [`Source/Zanders/`](Source/Zanders/)
+module (shared with PreDrop); a 60 Hz timer reads the engine's live `speed` /
+`phase` to drive the reels, LEDs and meter. The two UI fonts (Barlow Condensed +
+IBM Plex Mono, both OFL) are embedded as `BinaryData`: see [`Fonts/`](Fonts/). The
+window is 360 × 540 and scales proportionally up to 2×.
+
+## Presets
+
+The black window in the header shows the preset in use. Its **‹ ›** arrows step
+through the presets (Init, then A–Z, wrapping round); clicking the name opens the
+**presets panel**: the library (a click loads a preset and keeps the panel open so
+you can audition; a double-click loads it and closes the panel; **↑ / ↓** step), plus
+**SAVE AS · UPDATE · DELETE** for the preset in use and **IMPORT · EXPORT · FOLDER**
+for files.
+
+A preset holds the sound: **Stop Time, Start Time, Curve** and **Return**. The STOP
+key is the performance, so loading a preset never engages or releases it. Presets
+are `.tapestop` files in `~/Library/Audio/Presets/Zanders/TapeStop` on macOS
+(`%APPDATA%\Zanders\TapeStop\Presets` on Windows); the name of the one in use is
+saved with the DAW project. **Init** returns every setting to its default.
+
+Tape Stop comes with six factory presets, written into the folder the first time
+the presets are opened (one you delete stays deleted):
+
+| Preset | Stop | Start | Curve | Return | For |
+|---|---|---|---|---|---|
+| **Vinyl Brake** | 220 ms | 160 ms | 0.15 | Spin Up | A platter braked by hand: quick, almost straight |
+| **Tape Halt** | 650 ms | 450 ms | 0.45 | Spin Up | The classic tape-machine stop and restart |
+| **Power Down** | 1.80 s | — | 0.80 | Snap | A long sag that drops off at the end, then straight back |
+| **Long Wind-Down** | 4.00 s | 2.00 s | 0.30 | Spin Up | Breakdowns and endings |
+| **Stutter Stop** | 60 ms | 40 ms | 0.00 | Snap | Rhythmic stutters and glitches |
+| **Lazy Restart** | 350 ms | 1.50 s | 0.60 | Spin Up | A normal stop, then a slow climb back to speed |
+
+The preset code (`PresetManager`, `PresetWindow`, `PresetsPanel`) lives in the
+shared [`Source/Zanders/`](Source/Zanders/) module; Tape Stop's factory set and
+file type are in `TapeStopAudioProcessor::presetConfig()`.
 
 ## How it works
 
@@ -118,9 +162,21 @@ packages are not needed.)
 ## CI
 
 `.github/workflows/build.yml` builds the **Windows** VST3 on pushes to `dev` /
-`main` and on pull requests, runs the DSP unit tests (`ctest`), validates the
-plugin with **pluginval**, and uploads the binary as a downloadable artifact.
-The matrix is Windows-only to conserve private-repo Actions minutes (macOS bills
+`main` (not on pull requests: it rarely fails and takes the longest), runs the DSP
+and preset tests (`ctest`), validates the plugin with **pluginval**, and uploads
+the binary as a downloadable artifact. To build a PR on Windows before it merges,
+start it by hand from the Actions tab (Build > Run workflow).
+
+The test and performance workflows still run on every pull request as well as on
+pushes: `.github/workflows/quality.yml` runs the audio thread under clang's
+**RealtimeSanitizer** and a strict in-process pluginval on Linux,
+`.github/workflows/perf.yml` times `processBlock` with **nanobench**, and the
+SonarQube workflow below runs every unit test. On a pull request the benchmark
+builds the base branch too and times both on the same runner, failing at 1.5× the
+base; shared runners differ too much between machines to compare against a stored
+result. Pushes to `dev` / `main` add to the long-term trend on `gh-pages`.
+
+The Windows build matrix is Windows-only to conserve private-repo Actions minutes (macOS bills
 at 10× per minute, Linux at 1×); cross-platform compilation and the DSP tests on
 Linux are still covered by the SonarQube workflow below. macOS builds are
 produced locally — see [Building](#building), which also packages the `.pkg`

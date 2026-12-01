@@ -3,58 +3,63 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <array>
 #include "PluginProcessor.h"
-#include "TapeStopLookAndFeel.h"
+#include "Zanders/ZandersLookAndFeel.h"
+#include "Zanders/ZandersThemeSwitch.h"
+#include "Zanders/ZandersPresetWindow.h"
 
 /**
-    Full-width STOP button with the design's two states (idle "STOP" /
-    engaged "STOPPING"). A real juce::Button so a ButtonAttachment keeps it in
-    sync with the automatable `stop` parameter both ways. Self-scales from its
-    own height (design height 48 px).
+    The STOP key: a full-width black push key that latches down while the tape
+    is stopping, with an amber lamp. A real juce::Button so a ButtonAttachment
+    keeps it in sync with the automatable `stop` parameter both ways. Draws at
+    whatever size it is given (designed 308 x 28 px).
 */
 class StopButton : public juce::Button
 {
 public:
-    explicit StopButton (TapeFonts& f) : juce::Button ("Stop"), fonts (f)
+    StopButton() : juce::Button ("Stop")
     {
         setClickingTogglesState (true);
+        juce::Button::setTooltip ("Winds the tape down to a stop. Release to bring it back.");
     }
 
     void paintButton (juce::Graphics&, bool shouldDrawHighlighted, bool shouldDrawDown) override;
 
 private:
-    TapeFonts& fonts;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (StopButton)
 };
 
 /**
-    Subtle two-segment Return toggle ("SPIN UP" | "SNAP") that fronts the
-    `returnMode` choice parameter. Toggle-on == Snap (choice index 1),
-    toggle-off == Spin Up (index 0); a ButtonAttachment maps the bool toggle to
-    the parameter's 0/1 normalised values.
+    The Return switch: two black keys, SPIN UP and SNAP, the active one
+    latched with its lamp lit. It fronts the `returnMode` choice parameter:
+    toggle-on == Snap (choice index 1), toggle-off == Spin Up (index 0); a
+    ButtonAttachment maps the bool toggle to the parameter's 0/1 values.
 */
 class ReturnToggle : public juce::Button
 {
 public:
-    explicit ReturnToggle (TapeFonts& f) : juce::Button ("Return"), fonts (f)
+    ReturnToggle() : juce::Button ("Return")
     {
         setClickingTogglesState (true);
+        juce::Button::setTooltip ("How the tape comes back: spin up through the buffered audio, or snap straight to live.");
     }
 
     void paintButton (juce::Graphics&, bool shouldDrawHighlighted, bool shouldDrawDown) override;
 
 private:
-    TapeFonts& fonts;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ReturnToggle)
 };
 
 /**
-    "Neon Cassette" editor. Custom-painted: a dark panel with a spinning-hub
-    cassette, a spectrum tape-speed bar, a STOP button, a slowdown-curve
-    histogram with a live playhead, and three gradient sliders. A 60 Hz timer
-    polls the engine's speed/phase and advances the hub rotation.
+    Tape Stop in the Zanders rack look (Zanders Plugins Designs): a brushed
+    faceplate with the preset window in its header, a reel-to-reel transport
+    window whose reels spin and slow with the tape, an LED strip for speed / brake / return, the STOP key, the Return
+    keys, the slowdown curve as an LED meter, and three faders. Light, dark or
+    Auto, shared with every Zanders plug-in. A 60 Hz timer polls the engine's
+    speed / phase and advances the reels.
 */
 class TapeStopAudioProcessorEditor : public juce::AudioProcessorEditor,
-                                     private juce::Timer
+                                     private juce::Timer,
+                                     private Zanders::ThemeManager::Listener
 {
 public:
     explicit TapeStopAudioProcessorEditor (TapeStopAudioProcessor&);
@@ -63,63 +68,63 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    // The design's 1.0 scale. Width drives the uniform scale; height follows.
+    // The face at 1x. It scales from 1x to 2x as one picture.
     static constexpr float designWidth  = 360.0f;
-    static constexpr float designHeight = 704.0f;
+    static constexpr float designHeight = 540.0f;
 
 private:
     using APVTS = juce::AudioProcessorValueTreeState;
 
-    // All widget rectangles for one frame, in pixels, derived from the width.
+    // Every part's rectangle for one frame, in pixels.
     struct Layout
     {
         float s = 1.0f;
-        juce::Rectangle<float> panel;
-        juce::Rectangle<float> title;
-        juce::Rectangle<float> pill;
-        juce::Rectangle<float> cassette;
-        juce::Rectangle<float> labelStrip;
-        juce::Rectangle<float> spectrumBar;
-        juce::Rectangle<float> tapeWindow;
-        std::array<juce::Point<float>, 2> hub; // [0] = left reel, [1] = right reel
-        float hubRadius = 0.0f;
-        juce::Rectangle<float> tapeBarLabel;
-        juce::Rectangle<float> tapeBarTrack;
-        juce::Rectangle<float> stopButton;
+        juce::Rectangle<float> header;
+        juce::Rectangle<float> presetWindow;
+        juce::Rectangle<float> themeSwitch;
+        juce::Rectangle<float> transport;
+        std::array<juce::Point<float>, 2> reel; // [0] = supply, [1] = take-up
+        float reelRadius = 0.0f;                // the flange's
+        float tapeY      = 0.0f;                // where the tape crosses the head
+        float guideDx    = 0.0f;                // each guide post from the window's centre
+        juce::Rectangle<float> strip;
+        juce::Rectangle<float> stopKey;
         juce::Rectangle<float> returnLabel;
-        juce::Rectangle<float> returnToggle;
-        juce::Rectangle<float> curveLabel;
-        juce::Rectangle<float> histogram;
-        juce::Rectangle<float> divider;
-        std::array<juce::Rectangle<float>, 3> sliderLabel;
-        std::array<juce::Rectangle<float>, 3> sliderTrack;
+        juce::Rectangle<float> returnKeys;
+        juce::Rectangle<float> meterLabel;
+        juce::Rectangle<float> meter;
+        juce::Rectangle<float> meterAxis;
+        float dividerY = 0.0f;
+        std::array<juce::Rectangle<float>, 3> faderLabel;
+        std::array<juce::Rectangle<float>, 3> faderTrack;
     };
 
     Layout computeLayout (float widthPx) const;
 
     void timerCallback() override;
+    void themeChanged() override;
 
-    // Paint helpers (all take the live frame state). const: they only read
-    // member state (fonts, hub angle, slider values) and draw via the context.
-    void drawHeader     (juce::Graphics&, const Layout&) const;
-    void drawCassette   (juce::Graphics&, const Layout&, float speed, float phase) const;
-    void drawHub        (juce::Graphics&, juce::Point<float> centre, float radius,
-                         juce::Colour capA, juce::Colour capB, float angleDeg) const;
-    void drawTapeBar    (juce::Graphics&, const Layout&, float speed) const;
-    void drawHistogram  (juce::Graphics&, const Layout&, float curve, float phase) const;
-    void drawSliderLabels (juce::Graphics&, const Layout&) const;
-
-    // Tracked (letter-spaced) text via JUCE's extra-kerning factor.
-    void drawLabel (juce::Graphics&, const juce::String&, juce::Font, juce::Colour,
-                    juce::Rectangle<float>, juce::Justification, float trackingEm = 0.0f) const;
+    // Paint helpers: they only read member state and draw.
+    void drawHeader    (juce::Graphics&, const Zanders::Theme&) const;
+    void drawTransport (juce::Graphics&, const Zanders::Theme&) const;
+    void drawReel      (juce::Graphics&, const Zanders::Theme&, int reel) const;
+    void drawTapePath  (juce::Graphics&, const Zanders::Theme&) const;
+    void drawLedStrip  (juce::Graphics&, const Zanders::Theme&, float speed) const;
+    void drawMeter     (juce::Graphics&, const Zanders::Theme&, float curve, float phase) const;
+    void drawMeterAxis (juce::Graphics&, const Zanders::Theme&) const;
+    void drawFaderLabels (juce::Graphics&, const Zanders::Theme&) const;
 
     TapeStopAudioProcessor& processorRef;
 
-    TapeFonts            fonts;
-    TapeStopLookAndFeel  lnf;
+    Zanders::LookAndFeel  lnf;
+    Zanders::Draw::PlateCache plate;
+    juce::TooltipWindow   tooltips { this, 700 };
+    Layout                layout;
 
-    StopButton   stopButton  { fonts };
-    ReturnToggle returnToggle { fonts };
+    Zanders::ThemeSwitch  themeSwitch;
+    Zanders::PresetWindow presetWindow { processorRef.getPresets(), designWidth };
+    StopButton   stopButton;
+    ReturnToggle returnToggle;
     juce::Slider stopTimeSlider;
     juce::Slider startTimeSlider;
     juce::Slider curveSlider;
@@ -130,12 +135,9 @@ private:
     std::unique_ptr<APVTS::SliderAttachment> startTimeAttachment;
     std::unique_ptr<APVTS::SliderAttachment> curveAttachment;
 
-    // Cached panel background gradient (the one full-area fill); rebuilt on resize.
-    juce::Image background;
-
     // Animation state.
-    double hubAngleDeg = 0.0;
-    double lastTickMs  = 0.0;
+    std::array<double, 2> reelAngleDeg {};   // [0] supply, [1] take-up
+    double lastTickMs   = 0.0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TapeStopAudioProcessorEditor)
 };

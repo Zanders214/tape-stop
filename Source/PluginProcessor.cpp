@@ -96,9 +96,41 @@ void TapeStopAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     engine.process (buffer);
 }
 
+// --- Presets -----------------------------------------------------------------
+// Each factory preset lists only what differs from the defaults (Stop Time
+// 500 ms, Start Time 300 ms, Curve 0.5, Return Snap). Return is the choice's
+// index: 0 = Spin Up, 1 = Snap.
+
+Zanders::PresetManager::Config TapeStopAudioProcessor::presetConfig()
+{
+    Zanders::PresetManager::Config config;
+    config.pluginName    = "TapeStop";
+    config.fileExtension = ".tapestop";
+    config.presetTag     = "TAPESTOP_PRESET";
+    config.leftOut       = { ParamID::stop };   // the STOP key is the performance, not the sound
+
+    constexpr float spinUp = 0.0f;
+    constexpr float snap   = 1.0f;
+    config.factory = {
+        // A turntable's platter braked by hand: quick, almost straight, and it spins straight back up.
+        { "Vinyl Brake",    { { ParamID::stopTime, 220.0f },  { ParamID::startTime, 160.0f },  { ParamID::curve, 0.15f }, { ParamID::returnMode, spinUp } } },
+        // A tape machine's transport stopping: the classic, with a gentle restart.
+        { "Tape Halt",      { { ParamID::stopTime, 650.0f },  { ParamID::startTime, 450.0f },  { ParamID::curve, 0.45f }, { ParamID::returnMode, spinUp } } },
+        // The power cut out: a long sag that drops off at the end, then straight back in.
+        { "Power Down",     { { ParamID::stopTime, 1800.0f }, { ParamID::curve, 0.8f },        { ParamID::returnMode, snap } } },
+        // A slow, steady wind-down for breakdowns and endings.
+        { "Long Wind-Down", { { ParamID::stopTime, 4000.0f }, { ParamID::startTime, 2000.0f }, { ParamID::curve, 0.3f },  { ParamID::returnMode, spinUp } } },
+        // Very short stops for rhythmic stutters and glitches.
+        { "Stutter Stop",   { { ParamID::stopTime, 60.0f },   { ParamID::startTime, 40.0f },   { ParamID::curve, 0.0f },  { ParamID::returnMode, snap } } },
+        // A normal stop, then the tape takes its time getting back to speed.
+        { "Lazy Restart",   { { ParamID::stopTime, 350.0f },  { ParamID::startTime, 1500.0f }, { ParamID::curve, 0.6f },  { ParamID::returnMode, spinUp } } },
+    };
+    return config;
+}
+
 juce::AudioProcessorEditor* TapeStopAudioProcessor::createEditor()
 {
-    return new TapeStopAudioProcessorEditor (*this);
+    return new TapeStopAudioProcessorEditor (*this); // NOSONAR: JUCE takes ownership of the raw pointer it asks for
 }
 
 void TapeStopAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
@@ -107,7 +139,7 @@ void TapeStopAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         copyXmlToBinary (*xml, destData);
 }
 
-void TapeStopAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
+void TapeStopAudioProcessor::setStateInformation (const void* data, int sizeInBytes) // NOSONAR: JUCE's signature
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
         if (xml->hasTagName (apvts.state.getType()))
@@ -117,5 +149,5 @@ void TapeStopAudioProcessor::setStateInformation (const void* data, int sizeInBy
 // This creates new instances of the plugin.
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
-    return new TapeStopAudioProcessor();
+    return new TapeStopAudioProcessor(); // NOSONAR: the JUCE plug-in entry point returns an owning raw pointer
 }
