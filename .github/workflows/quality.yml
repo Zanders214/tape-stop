@@ -1,9 +1,9 @@
 name: Performance Gates
 
 on:
-  # On what lands on the integration branches, not on pull requests (SonarQube
-  # covers those). Run it by hand for a PR that touches the audio path.
   push:
+    branches: [ main, dev ]
+  pull_request:
     branches: [ main, dev ]
   workflow_dispatch:
 
