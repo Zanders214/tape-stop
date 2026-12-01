@@ -7,6 +7,12 @@ silence — like powering off a tape machine or a turntable. Release it and the
 tape spins back up to full speed. It's a classic transition / build effect for
 electronic and hip-hop production, and works in Ableton Live or any VST3/AU host.
 
+The user manual is [`docs/manual/index.html`](docs/manual/index.html): open it
+in a browser. It covers installing, every control with its range and default,
+the lights and the wind-down meter, the two return modes, presets and
+troubleshooting. When you change a control or a default, update the manual in
+the same pull request.
+
 ## Parameters
 
 | Control      | What it does                                                        |
