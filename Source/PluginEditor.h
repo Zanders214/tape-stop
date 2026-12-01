@@ -5,6 +5,7 @@
 #include "PluginProcessor.h"
 #include "Zanders/ZandersLookAndFeel.h"
 #include "Zanders/ZandersThemeSwitch.h"
+#include "Zanders/ZandersPresetWindow.h"
 
 /**
     The STOP key: a full-width black push key that latches down while the tape
@@ -50,7 +51,7 @@ private:
 
 /**
     Tape Stop in the Zanders rack look (Zanders Plugins Designs): a brushed
-    faceplate with a tape-transport window whose reels spin and slow with the
+    faceplate with the preset window in its header, a tape-transport window whose reels spin and slow with the
     tape, an LED strip for speed / brake / return, the STOP key, the Return
     keys, the slowdown curve as an LED meter, and three faders. Light, dark or
     Auto, shared with every Zanders plug-in. A 60 Hz timer polls the engine's
@@ -79,6 +80,7 @@ private:
     {
         float s = 1.0f;
         juce::Rectangle<float> header;
+        juce::Rectangle<float> presetWindow;
         juce::Rectangle<float> themeSwitch;
         juce::Rectangle<float> transport;
         std::array<juce::Point<float>, 2> reel; // [0] = supply, [1] = take-up
@@ -116,7 +118,8 @@ private:
     juce::TooltipWindow   tooltips { this, 700 };
     Layout                layout;
 
-    Zanders::ThemeSwitch themeSwitch;
+    Zanders::ThemeSwitch  themeSwitch;
+    Zanders::PresetWindow presetWindow { processorRef.getPresets(), designWidth };
     StopButton   stopButton;
     ReturnToggle returnToggle;
     juce::Slider stopTimeSlider;

@@ -147,6 +147,7 @@ TapeStopAudioProcessorEditor::TapeStopAudioProcessorEditor (TapeStopAudioProcess
     setupFader (curveSlider,     "Curve: linear, or exponential (a fast drop and a long linger).");
 
     addAndMakeVisible (themeSwitch);
+    addAndMakeVisible (presetWindow);
     addAndMakeVisible (stopButton);
     addAndMakeVisible (returnToggle);
 
@@ -189,6 +190,8 @@ void TapeStopAudioProcessorEditor::timerCallback()
     lastTickMs = now;
     dt = juce::jlimit (0.0, 0.05, dt);
 
+    presetWindow.refresh();   // a preset may have come in from the host or another editor
+
     const float speed = juce::jlimit (0.0f, 1.0f, processorRef.getSpeed());
     reelAngleDeg = std::fmod (reelAngleDeg + dt * 320.0 * speed, 360.0);
 
@@ -215,9 +218,15 @@ TapeStopAudioProcessorEditor::computeLayout (float widthPx) const
     const float cw = widthPx - 2.0f * x0;    // 308 at 1x
     float y = S (26.0f);
 
-    // Header (20): wordmark left, theme switch right.
+    // Header (20): wordmark, the preset window filling the gap (18 tall),
+    // the theme switch at the right, space-8 apart.
     L.header      = { x0, y, cw, S (20.0f) };
     L.themeSwitch = { x0 + cw - S (41.0f), y + S (2.0f), S (41.0f), S (16.0f) };
+    {
+        const float wordmarkW = Fonts::width (Fonts::legend (S (17.0f), true, 0.04f), "ZANDERS TapeStop");
+        const float left      = x0 + wordmarkW + S (10.0f);
+        L.presetWindow = { left, y + S (1.0f), L.themeSwitch.getX() - S (8.0f) - left, S (18.0f) };
+    }
     y += S (20.0f) + S (14.0f);
 
     // Tape-transport window (114).
@@ -269,6 +278,7 @@ void TapeStopAudioProcessorEditor::resized()
     lnf.setUiScale (layout.s);
 
     themeSwitch.setBounds  (layout.themeSwitch.toNearestInt());
+    presetWindow.setBounds (layout.presetWindow.toNearestInt());
     stopButton.setBounds   (layout.stopKey.toNearestInt());
     returnToggle.setBounds (layout.returnKeys.toNearestInt());
     stopTimeSlider.setBounds  (layout.faderTrack[0].toNearestInt());
@@ -506,6 +516,8 @@ void TapeStopAudioProcessorEditor::paint (juce::Graphics& g)
     // The plate's rounded corners show its edge colour, not the host behind.
     g.fillAll (t.plateEdge);
     plate.draw (g, getLocalBounds(), t, L.s);
+
+    presetWindow.refresh();   // a preset may have come in from the host or another editor
 
     const float speed = juce::jlimit (0.0f, 1.0f, processorRef.getSpeed());
     const float phase = juce::jlimit (0.0f, 1.0f, processorRef.getPhase());

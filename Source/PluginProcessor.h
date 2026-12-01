@@ -2,12 +2,16 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "TapeStopEngine.h"
+#include "Zanders/ZandersPresetManager.h"
 
 /**
     TapeStopAudioProcessor
 
     Thin host wrapper around TapeStopEngine. Owns the parameter tree (APVTS) and
-    feeds the engine each block; the real DSP lives in TapeStopEngine.h.
+    feeds the engine each block; the real DSP lives in TapeStopEngine.h. Its
+    presets (Zanders::PresetManager) are .tapestop files holding Stop Time,
+    Start Time, Curve and Return; the STOP key is the performance and stays
+    out of them.
 */
 class TapeStopAudioProcessor : public juce::AudioProcessor
 {
@@ -53,6 +57,12 @@ public:
     /** The parameter tree, for the editor's attachments. */
     juce::AudioProcessorValueTreeState& getApvts() noexcept { return apvts; }
 
+    /** The presets: the factory ones, the user's, and the one in use. */
+    Zanders::PresetManager& getPresets() noexcept { return presets; }
+
+    /** What Tape Stop's presets are: the file type, what they leave out, the factory set. */
+    static Zanders::PresetManager::Config presetConfig();
+
     // Live engine state for the editor (read-only, thread-safe). Not parameters:
     // these are derived DSP state, polled by the editor's animation timer.
     float getSpeed() const noexcept { return engine.getSpeed(); }
@@ -65,6 +75,7 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
     juce::AudioProcessorValueTreeState apvts;
+    Zanders::PresetManager presets { apvts, presetConfig() };
 
     TapeStopEngine engine;
 
