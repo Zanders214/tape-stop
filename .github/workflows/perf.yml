@@ -33,6 +33,12 @@ jobs:
       - name: Build perf_bench
         run: cmake --build build --target perf_bench --parallel
 
+      # Shared runners come on more than one CPU model, and the timings differ
+      # by up to ~1.6x between them. Print which one this run got, so an alert
+      # can be told apart from a change of machine.
+      - name: Runner CPU
+        run: lscpu | grep -E 'Model name|^CPU\(s\)' || true
+
       - name: Run benchmark
         # JUCE nests the binary under <target>_artefacts/<config>/ — discover it.
         run: |
