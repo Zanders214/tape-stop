@@ -5,6 +5,7 @@
 #include "PluginProcessor.h"
 #include "Zanders/ZandersLookAndFeel.h"
 #include "Zanders/ZandersThemeSwitch.h"
+#include "Zanders/ZandersPresetWindow.h"
 
 /**
     The STOP key: a full-width black push key that latches down while the tape
@@ -50,8 +51,8 @@ private:
 
 /**
     Tape Stop in the Zanders rack look (Zanders Plugins Designs): a brushed
-    faceplate with a tape-transport window whose reels spin and slow with the
-    tape, an LED strip for speed / brake / return, the STOP key, the Return
+    faceplate with the preset window in its header, a reel-to-reel transport
+    window whose reels spin and slow with the tape, an LED strip for speed / brake / return, the STOP key, the Return
     keys, the slowdown curve as an LED meter, and three faders. Light, dark or
     Auto, shared with every Zanders plug-in. A 60 Hz timer polls the engine's
     speed / phase and advances the reels.
@@ -79,10 +80,13 @@ private:
     {
         float s = 1.0f;
         juce::Rectangle<float> header;
+        juce::Rectangle<float> presetWindow;
         juce::Rectangle<float> themeSwitch;
         juce::Rectangle<float> transport;
         std::array<juce::Point<float>, 2> reel; // [0] = supply, [1] = take-up
-        float reelRadius = 0.0f;
+        float reelRadius = 0.0f;                // the flange's
+        float tapeY      = 0.0f;                // where the tape crosses the head
+        float guideDx    = 0.0f;                // each guide post from the window's centre
         juce::Rectangle<float> strip;
         juce::Rectangle<float> stopKey;
         juce::Rectangle<float> returnLabel;
@@ -103,7 +107,8 @@ private:
     // Paint helpers: they only read member state and draw.
     void drawHeader    (juce::Graphics&, const Zanders::Theme&) const;
     void drawTransport (juce::Graphics&, const Zanders::Theme&) const;
-    void drawReel      (juce::Graphics&, const Zanders::Theme&, juce::Point<float> centre, float radius, float angleDeg) const;
+    void drawReel      (juce::Graphics&, const Zanders::Theme&, int reel) const;
+    void drawTapePath  (juce::Graphics&, const Zanders::Theme&) const;
     void drawLedStrip  (juce::Graphics&, const Zanders::Theme&, float speed) const;
     void drawMeter     (juce::Graphics&, const Zanders::Theme&, float curve, float phase) const;
     void drawMeterAxis (juce::Graphics&, const Zanders::Theme&) const;
@@ -116,7 +121,8 @@ private:
     juce::TooltipWindow   tooltips { this, 700 };
     Layout                layout;
 
-    Zanders::ThemeSwitch themeSwitch;
+    Zanders::ThemeSwitch  themeSwitch;
+    Zanders::PresetWindow presetWindow { processorRef.getPresets(), designWidth };
     StopButton   stopButton;
     ReturnToggle returnToggle;
     juce::Slider stopTimeSlider;
@@ -130,7 +136,7 @@ private:
     std::unique_ptr<APVTS::SliderAttachment> curveAttachment;
 
     // Animation state.
-    double reelAngleDeg = 0.0;
+    std::array<double, 2> reelAngleDeg {};   // [0] supply, [1] take-up
     double lastTickMs   = 0.0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TapeStopAudioProcessorEditor)

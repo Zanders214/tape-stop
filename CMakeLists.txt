@@ -56,7 +56,8 @@ target_sources(TapeStop PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Source/Zanders/ZandersTheme.cpp
-    Source/Zanders/ZandersLookAndFeel.cpp)
+    Source/Zanders/ZandersLookAndFeel.cpp
+    Source/Zanders/ZandersPresetManager.cpp)
 
 target_compile_definitions(TapeStop
     PUBLIC
@@ -95,7 +96,8 @@ if(TAPESTOP_RT_SANITIZE)
         Source/PluginProcessor.cpp
         Source/PluginEditor.cpp
         Source/Zanders/ZandersTheme.cpp
-        Source/Zanders/ZandersLookAndFeel.cpp)
+        Source/Zanders/ZandersLookAndFeel.cpp
+        Source/Zanders/ZandersPresetManager.cpp)
     target_include_directories(rt_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Source)
     target_compile_definitions(rt_check PRIVATE
         JUCE_WEB_BROWSER=0
@@ -112,8 +114,8 @@ if(TAPESTOP_RT_SANITIZE)
 endif()
 
 # ---------------------------------------------------------------------------
-# Unit tests for the DSP core (TapeStopEngine). Headless and framework-free,
-# so they run on every platform without a display. Run with: ctest --test-dir build
+# Unit tests for the DSP core (TapeStopEngine), headless and framework-free, and
+# for the presets (which need JUCE's GUI). Run with: ctest --test-dir build
 # ---------------------------------------------------------------------------
 option(TAPESTOP_BUILD_TESTS "Build TapeStopEngine unit tests" ON)
 option(TAPESTOP_ENABLE_COVERAGE "Instrument the unit tests for gcov/llvm coverage" OFF)
@@ -141,6 +143,41 @@ if(TAPESTOP_BUILD_TESTS)
     endif()
 
     add_test(NAME TapeStopEngine COMMAND TapeStopTests)
+
+    # The presets: the real processor's PresetManager in a temporary folder,
+    # and the editor's preset window and panel driven headlessly. Built from the
+    # same translation units as the plugin, like rt_check.
+    juce_add_console_app(TapeStopPresetTests PRODUCT_NAME "TapeStopPresetTests")
+    juce_generate_juce_header(TapeStopPresetTests)
+    target_sources(TapeStopPresetTests PRIVATE
+        Tests/PresetTests.cpp
+        Source/PluginProcessor.cpp
+        Source/PluginEditor.cpp
+        Source/Zanders/ZandersTheme.cpp
+        Source/Zanders/ZandersLookAndFeel.cpp
+        Source/Zanders/ZandersPresetManager.cpp)
+    target_include_directories(TapeStopPresetTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Source)
+    target_compile_definitions(TapeStopPresetTests PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_MODAL_LOOPS_PERMITTED=1                        # lets the test pump the message loop
+        JucePlugin_Name="Tape Stop")
+    target_link_libraries(TapeStopPresetTests PRIVATE
+        TapeStopData
+        juce::juce_audio_utils
+        juce::juce_dsp
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+    # JUCE's GUI needs an X display on Linux: run inside a virtual one when there is xvfb-run.
+    set(TAPESTOP_GUI_TEST_LAUNCHER "")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        find_program(XVFB_RUN xvfb-run)
+        if(XVFB_RUN)
+            set(TAPESTOP_GUI_TEST_LAUNCHER ${XVFB_RUN} -a)
+        endif()
+    endif()
+    add_test(NAME TapeStopPresets COMMAND ${TAPESTOP_GUI_TEST_LAUNCHER} $<TARGET_FILE:TapeStopPresetTests>)
 endif()
 
 # ---------------------------------------------------------------------------
@@ -169,7 +206,8 @@ if(TAPESTOP_BUILD_BENCH)
         Source/PluginProcessor.cpp
         Source/PluginEditor.cpp
         Source/Zanders/ZandersTheme.cpp
-        Source/Zanders/ZandersLookAndFeel.cpp)
+        Source/Zanders/ZandersLookAndFeel.cpp
+        Source/Zanders/ZandersPresetManager.cpp)
     target_include_directories(perf_bench PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/Source
         ${nanobench_SOURCE_DIR}/src/include)   # header-only: we define ANKERL_NANOBENCH_IMPLEMENT ourselves
