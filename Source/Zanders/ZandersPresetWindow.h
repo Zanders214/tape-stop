@@ -115,9 +115,11 @@ namespace Zanders
                 onFinish (result);
         }
 
-        juce::Rectangle<int> content;
+        /** Where what the prompt shows goes. */
+        juce::Rectangle<int> getContentArea() const noexcept { return content; }
 
     private:
+        juce::Rectangle<int> content;
         const juce::String   title;
         const float          contentUnits;
         const float          designWidth;
@@ -159,7 +161,7 @@ namespace Zanders
         {
             nameField.setFont (Fonts::legend (14.0f * s, false, 0.02f));
             nameField.setIndents (juce::roundToInt (6.0f * s), juce::roundToInt (5.0f * s));
-            nameField.setBounds (content);
+            nameField.setBounds (getContentArea());
         }
 
         void update()
@@ -194,7 +196,7 @@ namespace Zanders
         {
             g.setFont (Fonts::legend (13.0f * scale(), false, 0.02f));
             g.setColour (theme().ink);
-            g.drawFittedText (getMessage(), content, juce::Justification::centredLeft, 2, 1.0f);
+            g.drawFittedText (getMessage(), getContentArea(), juce::Justification::centredLeft, 2, 1.0f);
         }
 
         const juce::String name;
@@ -318,9 +320,8 @@ namespace Zanders
                 if (files[i].getFileNameWithoutExtension() == presets.getCurrentName())
                     index = i + 1;
             const int count = files.size() + 1;
-            const int to    = ((index + delta) % count + count) % count;
 
-            if (to == 0)
+            if (const int to = ((index + delta) % count + count) % count; to == 0)
                 presets.loadInit();
             else
                 report (presets.load (files[to - 1]), "Couldn't load that preset");
@@ -415,7 +416,7 @@ namespace Zanders
                 if (result == 1)
                     report (presets.save (newName), "Couldn't save the preset");
             }
-            else if (auto* deleting = getDeletePrompt())
+            else if (const auto* deleting = getDeletePrompt())
             {
                 const auto doomed = deleting->getPresetName();
                 prompt.reset();

@@ -333,13 +333,13 @@ void TapeStopAudioProcessorEditor::drawTapePath (juce::Graphics& g, const Zander
         const auto  d  = to - c;
         const float a  = std::atan2 (d.y, d.x);
         const float b  = std::acos (juce::jlimit (-1.0f, 1.0f, r / d.getDistanceFromOrigin()));
-        const juce::Point<float> p1 { c.x + r * std::cos (a + b), c.y + r * std::sin (a + b) };
-        const juce::Point<float> p2 { c.x + r * std::cos (a - b), c.y + r * std::sin (a - b) };
+        const juce::Point p1 { c.x + r * std::cos (a + b), c.y + r * std::sin (a + b) };
+        const juce::Point p2 { c.x + r * std::cos (a - b), c.y + r * std::sin (a - b) };
         return p1.y > p2.y ? p1 : p2;
     };
 
-    const juce::Point<float> overLeft  { guide[0].x, L.tapeY };
-    const juce::Point<float> overRight { guide[1].x, L.tapeY };
+    const juce::Point overLeft  { guide[0].x, L.tapeY };
+    const juce::Point overRight { guide[1].x, L.tapeY };
     juce::Path tape;
     tape.startNewSubPath (tangent (0, overLeft));
     tape.lineTo (overLeft);
@@ -384,8 +384,13 @@ void TapeStopAudioProcessorEditor::drawReel (juce::Graphics& g, const Zanders::T
     g.setColour (t.keyBottom);
     g.fillEllipse (juce::Rectangle (pack * 2.0f, pack * 2.0f).withCentre (c));
     g.setColour (t.keyTop.withAlpha (0.35f));
-    for (float rr = pack - 1.5f * s; rr > barrel; rr -= 3.0f * s)
+    for (int ring = 0;; ++ring)
+    {
+        const float rr = pack - (1.5f + 3.0f * (float) ring) * s;
+        if (rr <= barrel)
+            break;
         g.drawEllipse (juce::Rectangle (rr * 2.0f, rr * 2.0f).withCentre (c), juce::jmax (0.5f, 0.5f * s));
+    }
 
     // The front flange: smoked plastic with three cut-outs that show the pack
     // (and how full it is), turning with the reel.
