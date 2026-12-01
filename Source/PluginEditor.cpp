@@ -7,6 +7,10 @@ namespace
     namespace Draw  = Zanders::Draw;
     namespace Fonts = Zanders::Fonts;
 
+    /** How full each reel's pack is, as a share of its flange: [0] the
+        supply reel, nearly full, [1] the take-up reel, part-way. */
+    constexpr std::array<float, 2> packFill { 0.86f, 0.58f };
+
     /** Speed the tape would have at normalised wind-down position u, for the
         given curve: speedShape(u) = (1 - u) ^ (1 + curve * 4). */
     float speedShape (float u, float curve)
@@ -193,7 +197,12 @@ void TapeStopAudioProcessorEditor::timerCallback()
     presetWindow.refresh();   // a preset may have come in from the host or another editor
 
     const float speed = juce::jlimit (0.0f, 1.0f, processorRef.getSpeed());
-    reelAngleDeg = std::fmod (reelAngleDeg + dt * 320.0 * speed, 360.0);
+    // The tape moves at one speed, so each reel turns at a rate inversely
+    // proportional to the radius of its pack: the part-filled take-up reel
+    // spins faster than the full supply reel. Both turn anticlockwise (the
+    // tape leaves and joins the packs at their undersides, heading right).
+    for (size_t i = 0; i < reelAngleDeg.size(); ++i)
+        reelAngleDeg[i] = std::fmod (reelAngleDeg[i] - dt * 240.0 * speed * (double) (packFill[0] / packFill[i]), 360.0);
 
     // Only the parts that move: the reels, the LEDs, the meter and the
     // fader read-outs (the faders repaint themselves).
@@ -231,9 +240,13 @@ TapeStopAudioProcessorEditor::computeLayout (float widthPx) const
 
     // Tape-transport window (114).
     L.transport  = { x0, y, cw, S (114.0f) };
-    L.reelRadius = S (43.0f);
-    L.reel[0]    = { L.transport.getX()     + S (78.0f), L.transport.getCentreY() + S (4.0f) };
-    L.reel[1]    = { L.transport.getRight() - S (78.0f), L.transport.getCentreY() + S (4.0f) };
+    // Two reels near the top, the head block and its guide posts between
+    // them at the bottom, the tape running from one to the other.
+    L.reelRadius = S (41.0f);
+    L.reel[0]    = { L.transport.getX()     + S (66.0f), L.transport.getY() + S (48.0f) };
+    L.reel[1]    = { L.transport.getRight() - S (66.0f), L.transport.getY() + S (48.0f) };
+    L.tapeY      = L.transport.getY() + S (97.0f);
+    L.guideDx    = S (46.0f);
     y += S (114.0f) + S (16.0f);
 
     // LED strip (40).
@@ -300,75 +313,134 @@ void TapeStopAudioProcessorEditor::drawHeader (juce::Graphics& g, const Zanders:
                         juce::Justification::centredLeft, t.brandRed, t, L.s);
 }
 
-void TapeStopAudioProcessorEditor::drawReel (juce::Graphics& g, const Zanders::Theme& t,
-                                             juce::Point<float> c, float radius, float angleDeg) const
+void TapeStopAudioProcessorEditor::drawTapePath (juce::Graphics& g, const Zanders::Theme& t) const
 {
-    const float s = layout.s;
-    const auto full = juce::Rectangle (radius * 2.0f, radius * 2.0f).withCentre (c);
+    // From the underside of the supply pack, over the left guide post, across
+    // the head, over the right guide post and up to the underside of the
+    // take-up pack.
+    const auto& L = layout;
+    const float s  = L.s;
+    const float cx = L.transport.getCentreX();
+    const float guideR = 3.5f * s;
+    const std::array<juce::Point<float>, 2> guide {{ { cx - L.guideDx, L.tapeY + guideR },
+                                                     { cx + L.guideDx, L.tapeY + guideR } }};
 
-    // The wound tape: dark, with fine concentric rings.
-    g.setColour (t.keyBottom);
-    g.fillEllipse (full);
-    g.setColour (t.keyTop.withAlpha (0.35f));
-    const float ringStep = 3.0f * s;
-    for (int k = 0;; ++k)
+    // Where the tape leaves a pack: the lower of the two tangents from the guide post's top.
+    auto tangent = [&L] (int reel, juce::Point<float> to)
     {
-        const float rr = radius - ringStep * (0.5f + (float) k);
-        if (rr <= radius * 0.42f)
-            break;
-        g.drawEllipse (juce::Rectangle (rr * 2.0f, rr * 2.0f).withCentre (c), juce::jmax (0.5f, 0.5f * s));
-    }
-    g.setColour (t.keyEdge);
-    g.drawEllipse (full.reduced (0.5f * s), Draw::hairline (s));
+        const auto  c  = L.reel[(size_t) reel];
+        const float r  = L.reelRadius * packFill[(size_t) reel];
+        const auto  d  = to - c;
+        const float a  = std::atan2 (d.y, d.x);
+        const float b  = std::acos (juce::jlimit (-1.0f, 1.0f, r / d.getDistanceFromOrigin()));
+        const juce::Point<float> p1 { c.x + r * std::cos (a + b), c.y + r * std::sin (a + b) };
+        const juce::Point<float> p2 { c.x + r * std::cos (a - b), c.y + r * std::sin (a - b) };
+        return p1.y > p2.y ? p1 : p2;
+    };
 
-    // The hub: spun metal, like a knob cap, with three teeth that turn with the tape.
-    const float hr  = radius * 0.38f;
-    const auto  hub = juce::Rectangle (hr * 2.0f, hr * 2.0f).withCentre (c);
+    const juce::Point<float> overLeft  { guide[0].x, L.tapeY };
+    const juce::Point<float> overRight { guide[1].x, L.tapeY };
+    juce::Path tape;
+    tape.startNewSubPath (tangent (0, overLeft));
+    tape.lineTo (overLeft);
+    tape.lineTo (overRight);
+    tape.lineTo (tangent (1, overRight));
+    g.setColour (t.keyTop);
+    g.strokePath (tape, juce::PathStrokeType (1.5f * s));
+
+    // The guide posts: small spun-metal rollers under the tape.
+    for (const auto& c : guide)
     {
-        juce::ColourGradient metal (t.capSilverHi, hub.getX() + hr * 0.6f, hub.getY() + hr * 0.5f,
-                                    t.capSilverLo, hub.getRight(), hub.getBottom(), true);
-        g.setGradientFill (metal);
-        g.fillEllipse (hub);
+        const auto post = juce::Rectangle (guideR * 2.0f, guideR * 2.0f).withCentre (c);
+        g.setGradientFill (juce::ColourGradient (t.capSilverHi, post.getX(), post.getY(),
+                                                 t.capSilverLo, post.getRight(), post.getBottom(), false));
+        g.fillEllipse (post);
         g.setColour (t.capRim);
-        g.drawEllipse (hub.reduced (0.5f * s), Draw::hairline (s));
+        g.drawEllipse (post, Draw::hairline (s) * 0.75f);
     }
 
-    juce::Path teeth;
+    // The head: a metal block with its gap, the tape running across its top.
+    const auto head = juce::Rectangle (22.0f * s, 11.0f * s).withCentre ({ cx, L.tapeY + 5.5f * s + 0.75f * s });
+    g.setGradientFill (juce::ColourGradient::vertical (t.capSilverHi, head.getY(), t.capSilverLo, head.getBottom()));
+    g.fillRoundedRectangle (head, 2.0f * s);
+    g.setColour (t.capRim);
+    g.drawRoundedRectangle (head, 2.0f * s, Draw::hairline (s) * 0.75f);
+    g.setColour (t.window);
+    g.fillRect (juce::Rectangle (Draw::hairline (s), 4.0f * s).withCentre ({ cx, head.getY() + 2.0f * s }));
+}
+
+void TapeStopAudioProcessorEditor::drawReel (juce::Graphics& g, const Zanders::Theme& t, int reel) const
+{
+    const auto& L = layout;
+    const float s      = L.s;
+    const auto  c      = L.reel[(size_t) reel];
+    const float radius = L.reelRadius;
+    const float angle  = juce::degreesToRadians ((float) reelAngleDeg[(size_t) reel]);
+    const auto  turn   = juce::AffineTransform::rotation (angle).translated (c);
+
+    // The wound tape: dark, with fine rings, as full as this reel is.
+    const float pack = radius * packFill[(size_t) reel];
+    const float barrel = radius * 0.34f;
+    g.setColour (t.keyBottom);
+    g.fillEllipse (juce::Rectangle (pack * 2.0f, pack * 2.0f).withCentre (c));
+    g.setColour (t.keyTop.withAlpha (0.35f));
+    for (float rr = pack - 1.5f * s; rr > barrel; rr -= 3.0f * s)
+        g.drawEllipse (juce::Rectangle (rr * 2.0f, rr * 2.0f).withCentre (c), juce::jmax (0.5f, 0.5f * s));
+
+    // The front flange: smoked plastic with three cut-outs that show the pack
+    // (and how full it is), turning with the reel.
+    juce::Path flange;
+    flange.addEllipse (-radius, -radius, radius * 2.0f, radius * 2.0f);
+    flange.setUsingNonZeroWinding (false);
     for (int k = 0; k < 3; ++k)
     {
-        juce::Path tooth;
-        tooth.addRoundedRectangle (-hr * 0.13f, -hr * 0.86f, hr * 0.26f, hr * 0.42f, hr * 0.06f);
-        teeth.addPath (tooth, juce::AffineTransform::rotation (juce::degreesToRadians (angleDeg + 120.0f * (float) k)));
+        const float mid = juce::MathConstants<float>::twoPi * (float) k / 3.0f;
+        const float half = juce::degreesToRadians (34.0f);
+        juce::Path window;
+        window.addCentredArc (0.0f, 0.0f, radius * 0.88f, radius * 0.88f, 0.0f, mid - half, mid + half, true);
+        window.addCentredArc (0.0f, 0.0f, radius * 0.46f, radius * 0.46f, 0.0f, mid + half * 0.8f, mid - half * 0.8f, false);
+        window.closeSubPath();
+        flange.addPath (window);
     }
-    teeth.applyTransform (juce::AffineTransform::translation (c));
-    g.setColour (t.window);
-    g.fillPath (teeth);
+    flange.applyTransform (turn);
+    g.setColour (t.keyTop.withAlpha (0.55f));
+    g.fillPath (flange);
+    g.setColour (t.keyEdge);
+    g.drawEllipse (juce::Rectangle (radius * 2.0f, radius * 2.0f).withCentre (c).reduced (0.5f * s), Draw::hairline (s));
 
-    // The spindle hole.
-    g.fillEllipse (juce::Rectangle (hr * 0.5f, hr * 0.5f).withCentre (c));
+    // The hub: spun metal, like a knob cap, with the spindle's three lugs.
+    const float hr  = radius * 0.3f;
+    const auto  hub = juce::Rectangle (hr * 2.0f, hr * 2.0f).withCentre (c);
+    g.setGradientFill (juce::ColourGradient (t.capSilverHi, hub.getX() + hr * 0.6f, hub.getY() + hr * 0.5f,
+                                             t.capSilverLo, hub.getRight(), hub.getBottom(), true));
+    g.fillEllipse (hub);
+    g.setColour (t.capRim);
+    g.drawEllipse (hub.reduced (0.5f * s), Draw::hairline (s));
+
+    juce::Path lugs;
+    for (int k = 0; k < 3; ++k)
+    {
+        juce::Path lug;
+        lug.addRoundedRectangle (-hr * 0.13f, -hr * 0.86f, hr * 0.26f, hr * 0.42f, hr * 0.06f);
+        lugs.addPath (lug, juce::AffineTransform::rotation (juce::MathConstants<float>::twoPi * (float) k / 3.0f));
+    }
+    lugs.applyTransform (turn);
+    g.setColour (t.window);
+    g.fillPath (lugs);
+    g.fillEllipse (juce::Rectangle (hr * 0.5f, hr * 0.5f).withCentre (c));   // the spindle hole
 }
 
 void TapeStopAudioProcessorEditor::drawTransport (juce::Graphics& g, const Zanders::Theme& t) const
 {
+    // A reel-to-reel transport seen through a window cut into the plate.
     const auto& L = layout;
-    const float s = L.s;
-    Draw::recess (g, L.transport, 2.0f * s, t.window, t, s);
+    Draw::recess (g, L.transport, 2.0f * L.s, t.window, t, L.s);
 
-    // The tape running between the reels, under them.
-    {
-        const float y = L.reel[0].y + L.reelRadius - 2.0f * s;
-        g.setColour (t.keyTop);
-        g.fillRect (juce::Rectangle (L.reel[0].x, y, L.reel[1].x - L.reel[0].x, 2.0f * s));
-    }
-
-    drawReel (g, t, L.reel[0], L.reelRadius, (float) reelAngleDeg);
-    drawReel (g, t, L.reel[1], L.reelRadius, (float) reelAngleDeg);
-
-    // Painted legend inside the window.
-    g.setFont (Fonts::legend (10.0f * s, false, 0.08f));
-    g.setColour (t.keyLegend);
-    g.drawText ("TYPE IV", L.transport.reduced (6.0f * s, 4.0f * s).withHeight (14.0f * s),
-                juce::Justification::centredLeft, false);
+    juce::Graphics::ScopedSaveState clip (g);
+    g.reduceClipRegion (L.transport.toNearestInt());
+    drawTapePath (g, t);
+    drawReel (g, t, 0);
+    drawReel (g, t, 1);
 }
 
 void TapeStopAudioProcessorEditor::drawLedStrip (juce::Graphics& g, const Zanders::Theme& t, float speed) const

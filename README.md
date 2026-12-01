@@ -22,7 +22,7 @@ electronic and hip-hop production, and works in Ableton Live or any VST3/AU host
 The editor uses the **Zanders Plugins Designs** rack look shared by every Zanders
 plugin: a brushed-aluminium faceplate (black anodised in dark mode) with corner
 screws and engraved legends. Top to bottom: the wordmark, the preset window and the
-**Light / Dark / Auto** theme switch; a tape-transport window whose two reels spin and slow with the
+**Light / Dark / Auto** theme switch; a reel-to-reel transport window (a full supply reel, a part-filled take-up reel, the tape running over two guides and the head) whose reels spin and slow with the
 tape; an LED strip (**SPD** green = tape speed, **BRK** red = stopping, **RET** blue =
 spinning back up); the latching **STOP** key; the **Return** keys (Spin Up / Snap);
 the **wind-down** curve as a segmented LED meter lit up to where the tape is; and
