@@ -437,7 +437,7 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
           <table class="paths">
             <thead><tr><th scope="col"></th><th scope="col">macOS</th><th scope="col">Windows</th></tr></thead>
             <tbody>
-              <tr><td class="name">Download</td><td class="range">TapeStop-macOS-v0.2.0-Installer.pkg</td><td class="range">TapeStop-Windows-v0.2.0.zip</td></tr>
+              <tr><td class="name">Download</td><td class="range">TapeStop-macOS-v0.2.1-Installer.pkg</td><td class="range">TapeStop-Windows-v0.2.1.zip</td></tr>
               <tr><td class="name">Computers</td><td>Apple Silicon and Intel</td><td>64-bit</td></tr>
               <tr><td class="name">VST3</td><td class="range">/Library/Audio/Plug-Ins/VST3</td><td class="range">C:\Program Files\Common Files\VST3</td></tr>
               <tr><td class="name">AU</td><td class="range">/Library/Audio/Plug-Ins/Components</td><td class="muted">Not on Windows</td></tr>
@@ -523,7 +523,7 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
           <div class="mode">
             <span class="key">Snap</span>
             <p class="where">The default · lands on the beat</p>
-            <p>If the tape has fully stopped, the live sound comes straight back the moment you release Stop. Because it comes in out of silence, there's no click.</p>
+            <p>If the tape has fully stopped, the live sound comes straight back the moment you release Stop, faded in over 5 ms so it starts without a click.</p>
             <p>Release Stop while the tape is still audibly winding down and a short crossfade (30 ms) takes you to the live sound instead.</p>
           </div>
           <div class="mode">
@@ -533,7 +533,7 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
             <p>Once it's back at full speed, a short crossfade joins the live sound. The tape never runs faster than normal, so there's no chipmunk squeal on the way up.</p>
           </div>
         </div>
-        <div class="note"><span class="led blue"></span><p>While it spins up, the music you hear is a little behind the beat, because it's the sound the tape held. Use <span class="lg">Snap</span> when the drop has to land exactly on the downbeat, or keep <span class="lg">Start</span> short.</p></div>
+        <div class="note"><span class="led blue"></span><p>While it spins up, the music you hear is a little behind the beat, because it's the sound the tape held: Spin up starts from audio up to five seconds before you released Stop. Use <span class="lg">Snap</span> when the drop has to land exactly on the downbeat, or keep <span class="lg">Start</span> short.</p></div>
       </section>
 
       <!-- 06 Presets -->

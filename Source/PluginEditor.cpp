@@ -594,8 +594,6 @@ void TapeStopAudioProcessorEditor::paint (juce::Graphics& g)
     g.fillAll (t.plateEdge);
     plate.draw (g, getLocalBounds(), t, L.s);
 
-    presetWindow.refresh();   // a preset may have come in from the host or another editor
-
     const float speed = juce::jlimit (0.0f, 1.0f, processorRef.getSpeed());
     const float phase = juce::jlimit (0.0f, 1.0f, processorRef.getPhase());
     const auto  curve = (float) curveSlider.getValue();

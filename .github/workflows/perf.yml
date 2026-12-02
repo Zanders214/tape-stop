@@ -46,21 +46,37 @@ jobs:
           BIN=$(find build -type f -name perf_bench -path '*_artefacts*' | head -1)
           xvfb-run -a "$BIN" bench_result.json
 
-      # --- Pull requests: compare with the base branch on THIS runner ----------
+      # --- Compare with the commit before, on THIS runner ----------------------
       # The stored trend comes from earlier runs on whatever machine they got, so
-      # comparing a PR against it fails on a change of machine (or of where the
-      # linker put the code) as readily as on a slower audio path. Instead, build
-      # the base commit here too and time both, interleaved, three times each.
-      - name: Build the base branch's perf_bench
-        if: github.event_name == 'pull_request'
+      # comparing against it fails on a change of machine (or of where the linker
+      # put the code) as readily as on a slower audio path. Instead, build the
+      # commit before this one here too and time both, interleaved, three times
+      # each. For a PR that's its base; for a push, the branch's previous tip.
+      - name: Find the commit to compare with
+        id: base
         run: |
-          git worktree add ../base ${{ github.event.pull_request.base.sha }}
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            BASE=${{ github.event.pull_request.base.sha }}
+          else
+            BASE=${{ github.event.before }}
+          fi
+          # A new branch or a manual run has no commit before it.
+          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "sha=$BASE" >> "$GITHUB_OUTPUT"
+          else
+            echo "No earlier commit to compare with; skipping the comparison."
+          fi
+
+      - name: Build the earlier commit's perf_bench
+        if: steps.base.outputs.sha != ''
+        run: |
+          git worktree add ../base ${{ steps.base.outputs.sha }}
           cmake -S ../base -B build-base -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DTAPESTOP_BUILD_BENCH=ON -DTAPESTOP_BUILD_TESTS=OFF -DJUCE_PATH="$PWD/build/_deps/juce-src"
           cmake --build build-base --target perf_bench --parallel
 
-      - name: Compare with the base branch
-        if: github.event_name == 'pull_request'
+      - name: Compare with the earlier commit
+        if: steps.base.outputs.sha != ''
         run: |
           HEAD_BIN=$(find build -type f -name perf_bench -path '*_artefacts*' | head -1)
           BASE_BIN=$(find build-base -type f -name perf_bench -path '*_artefacts*' | head -1)
@@ -71,6 +87,9 @@ jobs:
           python3 .github/scripts/compare_bench.py 1.5 base-*.json -- head-*.json
 
       # --- Pushes to dev / main: the long-term trend on gh-pages ---------------
+      # This records the graph. It still comments on a jump, but it doesn't fail
+      # the run: its previous point may come from a different CPU model, so the
+      # same-runner comparison above is what fails on a real regression.
       - uses: benchmark-action/github-action-benchmark@v1
         if: github.event_name != 'pull_request'
         with:
@@ -82,6 +101,6 @@ jobs:
           benchmark-data-dir-path: dev/bench
           auto-push: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' }}
           comment-on-alert: true
-          fail-on-alert: true
-          alert-threshold: '150%'         # generous, to absorb shared-runner noise
+          fail-on-alert: false
+          alert-threshold: '150%'
           summary-always: true

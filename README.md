@@ -21,7 +21,7 @@ the same pull request.
 | **Stop Time**  | How long the spin-**down** takes (1–5000 ms).                     |
 | **Start Time** | How long the spin-**up** takes (1–5000 ms).                      |
 | **Curve**    | Slowdown shape: `0` = linear, `1` = heavy exponential (fast drop, long linger). |
-| **Return**   | How the tape rejoins the live signal on release: **Snap** (instant, click-free rejoin from silence) or **Spin Up** (turntable-style acceleration through the buffered audio, then a short crossfade back to the live signal). |
+| **Return**   | How the tape rejoins the live signal on release: **Snap** (instant rejoin from silence, faded in over 5 ms so it doesn't click) or **Spin Up** (turntable-style acceleration through the buffered audio, then a short crossfade back to the live signal). |
 
 ## User interface
 
@@ -171,10 +171,12 @@ The test and performance workflows still run on every pull request as well as on
 pushes: `.github/workflows/quality.yml` runs the audio thread under clang's
 **RealtimeSanitizer** and a strict in-process pluginval on Linux,
 `.github/workflows/perf.yml` times `processBlock` with **nanobench**, and the
-SonarQube workflow below runs every unit test. On a pull request the benchmark
-builds the base branch too and times both on the same runner, failing at 1.5× the
-base; shared runners differ too much between machines to compare against a stored
-result. Pushes to `dev` / `main` add to the long-term trend on `gh-pages`.
+SonarQube workflow below runs every unit test. The benchmark also builds the
+commit before (a pull request's base, or the branch's previous tip on a push) and
+times both on the same runner, failing at 1.5× the earlier commit; shared runners
+differ too much between machines to compare against a stored result. Pushes to
+`dev` / `main` also add to the long-term trend on `gh-pages`, which comments on a
+jump but doesn't fail the run.
 
 The Windows build matrix is Windows-only to conserve private-repo Actions minutes (macOS bills
 at 10× per minute, Linux at 1×); cross-platform compilation and the DSP tests on
