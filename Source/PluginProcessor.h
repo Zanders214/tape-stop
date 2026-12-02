@@ -68,8 +68,10 @@ public:
     float getSpeed() const noexcept { return engine.getSpeed(); }
     float getPhase() const noexcept { return engine.getPhase(); }
 
-    // The maximum spin-down time, in seconds. Also bounds the ring-buffer size.
-    static constexpr double maxStopTimeSeconds = 5.0;
+    // The longest spin-down and spin-up, in seconds (the Stop Time and Start
+    // Time ranges). Together they bound the ring-buffer size.
+    static constexpr double maxStopTimeSeconds  = 5.0;
+    static constexpr double maxStartTimeSeconds = 5.0;
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();

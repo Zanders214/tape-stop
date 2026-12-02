@@ -13,6 +13,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <string>
 
 namespace
@@ -38,7 +39,7 @@ juce::AudioBuffer<float> makeSine (double sampleRate, double freq, int numSample
     juce::AudioBuffer<float> buf (1, numSamples);
     auto* d = buf.getWritePointer (0);
     for (int i = 0; i < numSamples; ++i)
-        d[i] = std::sin (juce::MathConstants<double>::twoPi * freq * i / sampleRate);
+        d[i] = (float) std::sin (juce::MathConstants<double>::twoPi * freq * i / sampleRate);
     return buf;
 }
 
@@ -152,7 +153,7 @@ void testFiniteAndBounded()
         {
             auto* d = buf.getWritePointer (ch);
             for (int i = 0; i < n; ++i)
-                d[i] = 0.9f * std::sin (juce::MathConstants<double>::twoPi * 220.0 * i / sr);
+                d[i] = 0.9f * (float) std::sin (juce::MathConstants<double>::twoPi * 220.0 * i / sr);
         }
         engine.process (buf);
         for (int ch = 0; ch < 2; ++ch)
@@ -362,6 +363,132 @@ void testStateGetters()
            "stopped -> speed~0, phase~1 (speed " + std::to_string (engine.getSpeed())
                + ", phase " + std::to_string (engine.getPhase()) + ")");
 }
+// ---- Test 10: Spin Up still rises in pitch after a long hold. ---------------
+// Regression: the ring only held the Stop time, so once a held stop reached
+// that lag the reader was dragged along at unity, and the "spin-up" played at
+// full pitch from the start (a fade-in, not a spin-up). Same with the longest
+// Stop and Start times and no hold at all.
+void testSpinUpAfterLongHold()
+{
+    std::printf ("Spin Up rises in pitch after a long hold:\n");
+    constexpr double sr   = 48000.0;
+    constexpr double freq = 1000.0;
+
+    auto runCase = [&] (double heldSeconds, float stopMs, float startMs, float curve, const std::string& what)
+    {
+        TapeStopEngine engine;
+        engine.prepare (sr, 1, 5.0, 5.0);
+        engine.setTimes (stopMs, startMs);
+        engine.setCurve (curve);
+        engine.setReturnMode (TapeStopEngine::ReturnMode::SpinUp);
+
+        const int nRun     = (int) (sr * 0.2);
+        const int nHold    = (int) (sr * heldSeconds);
+        const int nRelease = (int) (sr * (startMs / 1000.0 + 0.5));
+        auto full = makeSine (sr, freq, nRun + nHold + nRelease);
+        float* d  = full.getWritePointer (0);
+        auto processSlice = [&] (int start, int len)
+        {
+            float* ptr = d + start;
+            juce::AudioBuffer<float> slice (&ptr, 1, len);
+            engine.process (slice);
+        };
+        engine.setStopEngaged (false); processSlice (0, nRun);
+        engine.setStopEngaged (true);  processSlice (nRun, nHold);
+        engine.setStopEngaged (false); processSlice (nRun + nHold, nRelease);
+
+        // 60 % of the way through the spin-up the tape is still well below
+        // full speed ((1 - 0.4)^exponent), so it must sound well below the
+        // input's pitch. Dragged at unity it would read ~40 per 20 ms.
+        const int win  = (int) (sr * 0.02);
+        const int at   = nRun + nHold + (int) (sr * startMs / 1000.0 * 0.6);
+        const int slow = countZeroCrossings (d, at, win);
+        const int unity = (int) (2.0 * freq * win / sr);
+        check (slow < unity / 2,
+               what + ": crossings 60% into the spin-up " + std::to_string (slow) + " < half of unity " + std::to_string (unity));
+
+        const int delay = measureImpulseDelay (engine, (int) (sr * 1.0));
+        check (delay >= 0 && delay <= 8, what + ": and it still returns to live (delay " + std::to_string (delay) + ")");
+    };
+
+    runCase (6.0, 220.0f,  1000.0f, 0.5f, "held 6 s");
+    runCase (8.0, 4000.0f, 2000.0f, 0.3f, "Long Wind-Down held 4 s past its stop");
+    runCase (5.0, 5000.0f, 5000.0f, 1.0f, "longest Stop and Start, no hold");
+}
+
+// ---- Test 11: Snap out of a full stop fades the live signal in. -------------
+// Regression: it used to start the live signal at full level mid-waveform, a
+// step out of silence (a click), e.g. 0 -> 0.8 in one sample on a held tone.
+void testSnapFadesInFromSilence()
+{
+    std::printf ("Snap fades in from silence:\n");
+    constexpr double sr = 48000.0;
+
+    TapeStopEngine engine;
+    engine.prepare (sr, 1, 5.0);
+    engine.setTimes (200.0f, 300.0f);
+    engine.setReturnMode (TapeStopEngine::ReturnMode::Snap);
+
+    // A low tone at 0.8, released on a peak (a quarter cycle past 1 s).
+    constexpr double freq = 40.0;
+    const int n   = (int) (sr * 1.5);
+    const int rel = (int) (sr * 1.0) + (int) (sr / (4.0 * freq));
+    juce::AudioBuffer<float> in (1, n);
+    for (int i = 0; i < n; ++i)
+        in.setSample (0, i, 0.8f * (float) std::sin (juce::MathConstants<double>::twoPi * freq * i / sr));
+    auto out = in;
+    float* d = out.getWritePointer (0);
+    auto processSlice = [&] (int start, int len)
+    {
+        float* ptr = d + start;
+        juce::AudioBuffer<float> slice (&ptr, 1, len);
+        engine.process (slice);
+    };
+    engine.setStopEngaged (true);  processSlice (0, rel);
+    engine.setStopEngaged (false); processSlice (rel, n - rel);
+
+    // The tone itself moves at most 0.0042 per sample; a 5 ms fade adds 0.0033.
+    float worstStep = 0.0f;
+    for (int i = rel - 64; i < rel + (int) (sr * 0.02); ++i)
+        worstStep = juce::jmax (worstStep, std::abs (d[i] - d[i - 1]));
+    check (worstStep < 0.01f, "no step out of silence (largest " + std::to_string (worstStep) + " per sample)");
+
+    float maxDiff = 0.0f;
+    for (int i = rel + (int) (sr * 0.01); i < n; ++i)
+        maxDiff = juce::jmax (maxDiff, std::abs (d[i] - in.getSample (0, i)));
+    check (maxDiff < 1.0e-6f, "and it is exactly the live signal 10 ms later (maxDiff " + std::to_string (maxDiff) + ")");
+}
+
+// ---- Test 12: a setting that isn't a number is ignored. ---------------------
+// A NaN Curve used to make the speed NaN once Stop was engaged, and a NaN read
+// position never recovers: the output stayed NaN until the next prepare().
+void testNonFiniteSettingsIgnored()
+{
+    std::printf ("Non-finite settings are ignored:\n");
+    constexpr double sr = 48000.0;
+
+    TapeStopEngine engine;
+    engine.prepare (sr, 1, 5.0);
+    engine.setTimes (200.0f, 200.0f);
+    engine.setCurve (std::numeric_limits<float>::quiet_NaN());
+    engine.setTimes (std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity());
+
+    bool allFinite = true;
+    auto run = [&] (bool engaged, double seconds)
+    {
+        engine.setStopEngaged (engaged);
+        auto buf = makeSine (sr, 220.0, (int) (sr * seconds));
+        engine.process (buf);
+        for (int i = 0; i < buf.getNumSamples(); ++i)
+            allFinite = allFinite && std::isfinite (buf.getSample (0, i));
+    };
+    run (false, 0.1);
+    run (true,  0.5);
+    run (false, 0.5);
+
+    check (allFinite, "the output stays finite through a stop and start");
+    check (measureImpulseDelay (engine, (int) (sr * 0.5)) == 0, "and returns to transparent passthrough");
+}
 } // namespace
 
 int main()
@@ -377,6 +504,10 @@ int main()
     testNoLatencyAccumulation();
     testNoPitchUpOnResume();
     testStateGetters();
+
+    testSpinUpAfterLongHold();
+    testSnapFadesInFromSilence();
+    testNonFiniteSettingsIgnored();
 
     std::printf ("=========================\n%s\n",
                  failures == 0 ? "ALL TESTS PASSED" : "TESTS FAILED");

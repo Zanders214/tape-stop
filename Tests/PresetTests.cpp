@@ -152,6 +152,16 @@ void testUserPresets (TapeStopAudioProcessor& p, const juce::File& root)
     check (presets.load (older).isEmpty() && approx (param (p, "stopTime"), 900.0f, 0.51f) && approx (param (p, "curve"), 0.5f),
            "what a preset doesn't mention returns to its default");
 
+    // A value that isn't a number counts as missing, rather than reaching the engine as NaN.
+    const auto damaged = presets.fileFor ("Damaged");
+    damaged.replaceWithText ("<TAPESTOP_PRESET version=\"1\"><PARAM id=\"curve\" value=\"nan\"/>"
+                             "<PARAM id=\"stopTime\" value=\"inf\"/><PARAM id=\"startTime\" value=\"640\"/></TAPESTOP_PRESET>");
+    check (presets.load (damaged).isEmpty() && approx (param (p, "curve"), 0.5f) && approx (param (p, "stopTime"), 500.0f, 0.51f)
+             && approx (param (p, "startTime"), 640.0f, 0.51f),
+           "a value that isn't a number returns that setting to its default");
+    damaged.deleteFile();
+    presets.load (older);
+
     const auto junk = root.getChildFile ("junk.tapestop");
     junk.replaceWithText ("not a preset");
     check (presets.load (junk).contains ("isn't a TapeStop preset") && presets.getCurrentName() == "Older",

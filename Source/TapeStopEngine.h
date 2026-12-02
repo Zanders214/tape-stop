@@ -33,10 +33,11 @@
     reader back to the write head so the effect returns to transparent, zero-
     latency passthrough. Two behaviours are selectable via `ReturnMode`:
 
-        Snap   -> rejoin the live signal instantly (jump to the write head while
-                  output is silent, i.e. fully stopped; click-free). If released
-                  mid-fade while still audible, a short crossfade to the live
-                  signal takes over instead.
+        Snap   -> rejoin the live signal at once (jump to the write head while
+                  output is silent, i.e. fully stopped, and fade the live
+                  signal in over a few ms so it doesn't start with a click).
+                  If released mid-fade while still audible, a short crossfade
+                  to the live signal takes over instead.
         SpinUp -> turntable style: the reader accelerates through the buffered
                   audio at the ramped speed, and once back at full speed a short
                   crossfade rejoins the live edge.
@@ -54,17 +55,21 @@ public:
     TapeStopEngine() = default;
 
     /** Allocates all buffers. Must be called (off the audio thread) before
-        process(). `maxStopTimeSeconds` bounds the worst-case read lag and thus
-        the ring-buffer size. */
-    void prepare (double sampleRate, int numChannels, double maxStopTimeSeconds)
+        process(). The longest spin-down and spin-up bound the worst-case read
+        lag and thus the ring-buffer size. */
+    void prepare (double sampleRate, int numChannels, double maxStopTimeSeconds, double maxStartTimeSeconds)
     {
         sr = sampleRate;
 
-        // Worst-case the reader can fall behind the writer is roughly the full
-        // spin-down time (reader frozen while writer runs). Cap the lag there
-        // and size the ring to hold it, rounded up to a power of two for cheap
-        // mask-wrapping. A little headroom covers the +1 interpolation tap.
-        maxLag = (long long) std::ceil (maxStopTimeSeconds * sr) + 8;
+        // A wind-down leaves the reader at most the Stop time behind, and a
+        // held stop keeps it there (see keepReaderInRange). Spinning back up
+        // adds at most the Start time, so the ring holds both: the spin-up
+        // then never runs into the cap, which would drag the reader along at
+        // unity and flatten the rising pitch. Rounded up to a power of two
+        // for cheap mask-wrapping; a little headroom covers the +1
+        // interpolation tap.
+        maxHoldLag = (long long) std::ceil (maxStopTimeSeconds * sr);
+        maxLag     = maxHoldLag + (long long) std::ceil (maxStartTimeSeconds * sr) + 8;
 
         long long n = 2;
         while (n < maxLag + 8)
@@ -76,8 +81,15 @@ public:
                          std::vector<float> ((size_t) bufferSize, 0.0f));
 
         resync.inc = 1000.0 / (kResyncFadeMs * sr);
+        fadeIn.inc = (float) (1000.0 / (kSnapFadeInMs * sr));
 
         reset();
+    }
+
+    /** As above, with the spin-up as long as the spin-down can be. */
+    void prepare (double sampleRate, int numChannels, double maxStopTimeSeconds)
+    {
+        prepare (sampleRate, numChannels, maxStopTimeSeconds, maxStopTimeSeconds);
     }
 
     /** Clears history and returns to a transparent, at-rest state. */
@@ -98,6 +110,8 @@ public:
         resync.active = false;
         resync.x      = 0.0;
 
+        fadeIn.level = 1.0f;
+
         speedPublished.store (1.0f, std::memory_order_relaxed);
         phasePublished.store (0.0f, std::memory_order_relaxed);
     }
@@ -106,15 +120,21 @@ public:
         winds it back up. */
     void setStopEngaged (bool shouldStop) noexcept { engaged = shouldStop; }
 
-    /** Spin-down / spin-up durations in milliseconds. */
+    /** Spin-down / spin-up durations in milliseconds. A value that isn't a
+        finite number is ignored, as for every setting: one NaN reaching the
+        read position would silence the output until the next prepare(). */
     void setTimes (float stopTimeMs, float startTimeMs) noexcept
     {
-        stopMs  = juce::jmax (1.0f, stopTimeMs);
-        startMs = juce::jmax (1.0f, startTimeMs);
+        if (std::isfinite (stopTimeMs))  stopMs  = juce::jmax (1.0f, stopTimeMs);
+        if (std::isfinite (startTimeMs)) startMs = juce::jmax (1.0f, startTimeMs);
     }
 
     /** 0 = linear slowdown, 1 = heavy exponential (fast drop, long linger). */
-    void setCurve (float curve01) noexcept { curve = juce::jlimit (0.0f, 1.0f, curve01); }
+    void setCurve (float curve01) noexcept
+    {
+        if (std::isfinite (curve01))
+            curve = juce::jlimit (0.0f, 1.0f, curve01);
+    }
 
     /** Selects how the tape rejoins the live signal on release. */
     void setReturnMode (ReturnMode m) noexcept { returnMode = m; }
@@ -152,8 +172,12 @@ public:
             // changes (in advanceRamp / on Snap), so steady states cost nothing here.
             const float gain = cache.gain;
 
-            // 2) Read each channel at the shared fractional position.
-            readSample (buffer, numCh, s, w, gain);
+            // 2) Read each channel at the shared fractional position. A Snap
+            //    out of silence fades the live signal in (fadeIn), so it
+            //    doesn't start with a step.
+            readSample (buffer, numCh, s, w, gain * fadeIn.level);
+            if (fadeIn.level < 1.0f)
+                fadeIn.level = juce::jmin (1.0f, fadeIn.level + fadeIn.inc);
 
             // 3) Advance writer (by 1) and reader. While Stop is released the
             //    reader must close the lag it built up so the effect returns to
@@ -218,14 +242,17 @@ private:
         if (returnMode == ReturnMode::Snap && gain <= kSnapSilenceGain)
         {
             // Fully (or near) stopped: output is silent, so we can jump
-            // straight to the live edge and resume at full speed with no
-            // click. The Start Time ramp is intentionally bypassed here.
+            // straight to the live edge and resume at full speed. The live
+            // signal fades in over kSnapFadeInMs: starting it at full level
+            // mid-waveform would be a step out of silence, i.e. a click. The
+            // Start Time ramp is intentionally bypassed here.
             readPos = (double) writeIndex;
             phase   = 0.0;
             speed   = 1.0;
             readInc = 0.0;
             cache.phase = -1.0;   // invalidate cache: advanceRamp re-derives speed
-            cache.gain  = 1.0f;   // resumes at unity
+            cache.gain  = 1.0f;   // resumes at unity...
+            fadeIn.level = 0.0f;  // ...from silence
         }
         else if (gap > 1.0 && (returnMode == ReturnMode::Snap || phase <= 0.0))
         {
@@ -271,8 +298,16 @@ private:
         it has caught up. */
     void keepReaderInRange() noexcept
     {
-        // Never let it fall further behind than maxLag (bounds the buffer
-        // when Stop is held a long time).
+        // While the tape is fully stopped it is silent, so it can be dragged
+        // along at no more than the longest spin-down behind: that keeps the
+        // Start time's worth of the ring free for the spin-up, however long
+        // Stop is held.
+        if (phase >= 1.0)
+            if (const auto minHoldPos = (double) (writeIndex - maxHoldLag); readPos < minHoldPos)
+                readPos = minHoldPos;
+
+        // Never let it fall further behind than maxLag (bounds the buffer).
+        // Only a stop re-engaged part-way through a spin-up can get here.
         if (const auto minReadPos = (double) (writeIndex - maxLag); readPos < minReadPos)
             readPos = minReadPos;
 
@@ -311,12 +346,14 @@ private:
     static constexpr double kCurveExp     = 4.0;     // curve=1 -> exponent 5
     static constexpr double kFadeStart    = 0.05;    // fade to silence below 5% speed
     static constexpr double kResyncFadeMs = 30.0;    // crossfade length when rejoining live
+    static constexpr double kSnapFadeInMs = 5.0;     // fade-in when Snap rejoins from silence
     static constexpr float  kSnapSilenceGain = 1.0e-3f; // "silent enough" to jump in Snap mode
 
     double    sr         = 44100.0;
     long long bufferSize = 0;
     long long mask       = 0;
-    long long maxLag     = 0;
+    long long maxHoldLag = 0;     // furthest behind a held, fully stopped tape is kept
+    long long maxLag     = 0;     // furthest behind the reader can ever be
 
     std::vector<std::vector<float>> channels;
 
@@ -345,6 +382,14 @@ private:
         double inc    = 1000.0 / (kResyncFadeMs * 44100.0); // per-sample step
     };
     Resync resync;
+
+    // Fade-in of the output after Snap jumps to the live edge from silence.
+    struct FadeIn
+    {
+        float level = 1.0f;                                       // 1 = not fading
+        float inc   = (float) (1000.0 / (kSnapFadeInMs * 44100.0)); // per-sample step
+    };
+    FadeIn fadeIn;
 
     bool       engaged    = false;
     ReturnMode returnMode = ReturnMode::Snap;

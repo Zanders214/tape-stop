@@ -58,7 +58,7 @@ TapeStopAudioProcessor::createParameterLayout()
 
 void TapeStopAudioProcessor::prepareToPlay (double sampleRate, int /*samplesPerBlock*/)
 {
-    engine.prepare (sampleRate, getTotalNumOutputChannels(), maxStopTimeSeconds);
+    engine.prepare (sampleRate, getTotalNumOutputChannels(), maxStopTimeSeconds, maxStartTimeSeconds);
 
     // Latency is time-varying and only non-zero while the effect is active, so
     // we report none and keep the at-rest state phase-transparent.

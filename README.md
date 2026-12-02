@@ -21,7 +21,7 @@ the same pull request.
 | **Stop Time**  | How long the spin-**down** takes (1–5000 ms).                     |
 | **Start Time** | How long the spin-**up** takes (1–5000 ms).                      |
 | **Curve**    | Slowdown shape: `0` = linear, `1` = heavy exponential (fast drop, long linger). |
-| **Return**   | How the tape rejoins the live signal on release: **Snap** (instant, click-free rejoin from silence) or **Spin Up** (turntable-style acceleration through the buffered audio, then a short crossfade back to the live signal). |
+| **Return**   | How the tape rejoins the live signal on release: **Snap** (instant rejoin from silence, faded in over 5 ms so it doesn't click) or **Spin Up** (turntable-style acceleration through the buffered audio, then a short crossfade back to the live signal). |
 
 ## User interface
 
