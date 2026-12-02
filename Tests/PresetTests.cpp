@@ -188,6 +188,43 @@ void testUserPresets (TapeStopAudioProcessor& p, const juce::File& root)
     restored.getPresets().setFolder (presets.getFolder());
     restored.setStateInformation (saved.getData(), (int) saved.getSize());
     check (restored.getPresets().getCurrentName() == "Tape Halt", "the preset's name is saved with the project");
+    check (! p.getApvts().state.hasProperty ("presetName"),
+           "  in the saved copy only: the live parameter tree isn't touched (a host may save from any thread)");
+
+    presets.loadInit();
+    p.getStateInformation (saved);
+    restored.setStateInformation (saved.getData(), (int) saved.getSize());
+    check (restored.getPresets().getCurrentName().isEmpty(), "  and a project with no preset in use restores none");
+
+    // Init is the default sound's name, and a leading dot would hide the file.
+    check (presets.save ("Init").contains ("Init is the default sound") && presets.save (" INIT ").isNotEmpty()
+             && ! presets.fileFor ("Init").existsAsFile(),
+           "no preset can be saved as Init");
+    check (presets.save ("..Hidden").isEmpty() && presets.fileFor ("Hidden").existsAsFile() && presets.getCurrentName() == "Hidden",
+           "a leading dot is dropped, so the file isn't hidden");
+    presets.remove ("Hidden");
+    const auto initFile = root.getChildFile ("Init.tapestop");
+    presets.exportTo (initFile);
+    check (presets.importFrom (initFile).isEmpty() && presets.getCurrentName() == "Init (2)" && ! presets.fileFor ("Init").existsAsFile(),
+           "an imported file called Init is kept as Init (2)");
+    presets.remove ("Init (2)");
+}
+
+void testFactoryRetry (const juce::File& root)
+{
+    std::printf ("Factory presets that couldn't be written:\n");
+    TapeStopAudioProcessor p;
+    auto& presets = p.getPresets();
+    presets.setFolder (root.getChildFile ("Retry"));
+    const auto& factory = presets.getConfig().factory;
+
+    // A folder where a preset's file should go stops that one being written.
+    const auto blocked = presets.fileFor (factory.front().name);
+    blocked.createDirectory();
+    check (presets.installFactoryPresets() == (int) factory.size() - 1, "the others are written");
+    blocked.deleteRecursively();
+    check (presets.installFactoryPresets() == 1 && blocked.existsAsFile(), "and the missing one is tried again next time");
+    check (presets.installFactoryPresets() == 0, "then, with all there, never again");
 }
 
 void testEditor (TapeStopAudioProcessor& p)
@@ -288,9 +325,12 @@ void testEditor (TapeStopAudioProcessor& p)
         naming->field().setText ("Tape Halt", true);
         pump();   // a text field tells of a change asynchronously
         check (naming->confirm().getButtonText() == "REPLACE", "it says REPLACE for a name that's taken");
+        naming->field().setText (" init ", true);
+        pump();
+        check (! naming->confirm().isEnabled(), "it can't be saved as Init, the default sound");
         naming->field().setText ("Bridge Stop", true);
         pump();
-        check (naming->confirm().getButtonText() == "SAVE", "and SAVE for a new one");
+        check (naming->confirm().getButtonText() == "SAVE" && naming->confirm().isEnabled(), "and SAVE for a new one");
         naming->confirm().triggerClick();
         pump();
         pump();
@@ -315,6 +355,21 @@ void testEditor (TapeStopAudioProcessor& p)
         pump();
         pump();
         check (! presets.fileFor ("Bridge Stop").existsAsFile() && presets.getCurrentName().isEmpty(), "DELETE removes it");
+    }
+
+    // An error is told over the editor, not in a window of its own.
+    presets.loadInit();
+    window->press (Zanders::PresetsPanel::Key::update);
+    auto* message = window->getMessagePrompt();
+    check (message != nullptr && message->getParentComponent() == editor.get()
+             && message->getMessage() == "There's no saved preset to update.",
+           "an error is shown over the editor");
+    if (message != nullptr)
+    {
+        message->keyPressed (juce::KeyPress (juce::KeyPress::returnKey));
+        pump();
+        pump();
+        check (window->getMessagePrompt() == nullptr && window->getPanel() == panel, "and OK closes it, leaving the panel");
     }
 
     // Paint everything once, in a host's size and twice that.
@@ -352,6 +407,7 @@ int main()
         testUserPresets (p, root);
         testEditor (p);
     }
+    testFactoryRetry (root);
 
     root.deleteRecursively();
     std::printf ("\n%s (%d failure%s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures, failures == 1 ? "" : "s");

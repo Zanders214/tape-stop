@@ -39,12 +39,35 @@ namespace Zanders
 
     juce::String PresetManager::getCurrentName() const
     {
-        return state.state.getProperty (currentNameId).toString();
+        const juce::ScopedLock lock (nameLock);
+        return currentName;
     }
 
     void PresetManager::setCurrentName (const juce::String& name)
     {
-        state.state.setProperty (currentNameId, name, nullptr);
+        const juce::ScopedLock lock (nameLock);
+        currentName = name;
+    }
+
+    void PresetManager::writeCurrentName (juce::ValueTree& stateCopy) const
+    {
+        stateCopy.setProperty (currentNameId, getCurrentName(), nullptr);
+    }
+
+    void PresetManager::readCurrentName (const juce::ValueTree& savedState)
+    {
+        setCurrentName (savedState.getProperty (currentNameId).toString());
+    }
+
+    juce::String PresetManager::saveableName (const juce::String& typed)
+    {
+        const auto name = juce::File::createLegalFileName (typed.trim()).trimCharactersAtStart (".").trim();
+        return isReservedName (name) ? juce::String() : name;
+    }
+
+    bool PresetManager::isReservedName (const juce::String& name)
+    {
+        return name.trim().equalsIgnoreCase ("Init");
     }
 
     bool PresetManager::isSoundParameter (const juce::String& id) const
@@ -103,15 +126,22 @@ namespace Zanders
 
     juce::String PresetManager::save (const juce::String& name)
     {
-        const auto legal = juce::File::createLegalFileName (name.trim());
-        if (legal.isEmpty())
-            return "Give the preset a name.";
+        const auto saveable = saveableName (name);
+        if (saveable.isEmpty())
+            return isReservedName (juce::File::createLegalFileName (name.trim()).trimCharactersAtStart ("."))
+                       ? "Init is the default sound. Give the preset another name."
+                       : "Give the preset a name.";
+        return writeAs (saveable);
+    }
+
+    juce::String PresetManager::writeAs (const juce::String& name)
+    {
         if (const auto made = presetFolder.createDirectory(); made.failed())
             return "Couldn't make the presets folder: " + made.getErrorMessage();
 
-        if (const auto error = write (capture(), fileFor (legal)); error.isNotEmpty())
+        if (const auto error = write (capture(), fileFor (name)); error.isNotEmpty())
             return error;
-        setCurrentName (legal);
+        setCurrentName (name);
         return {};
     }
 
@@ -125,7 +155,7 @@ namespace Zanders
     {
         if (! currentIsSaved())
             return "There's no saved preset to update.";
-        return save (getCurrentName());
+        return writeAs (getCurrentName());   // its own file, whatever it's called
     }
 
     juce::String PresetManager::remove (const juce::String& name)
@@ -171,17 +201,26 @@ namespace Zanders
             return notAPreset (file);
 
         // Keep a copy beside the others, under its own name (numbered if another
-        // preset has it); the same file imported again isn't copied twice.
+        // preset has it, or it's Init's); the same file imported again isn't
+        // copied twice.
         auto kept = file;
         if (file.getParentDirectory() != presetFolder)
         {
             if (const auto made = presetFolder.createDirectory(); made.failed())
                 return "Couldn't make the presets folder: " + made.getErrorMessage();
-            const auto name = file.getFileNameWithoutExtension();
-            kept = fileFor (name);
+            auto name = juce::File::createLegalFileName (file.getFileNameWithoutExtension().trim()).trimCharactersAtStart (".").trim();
+            if (name.isEmpty())
+                name = config.pluginName + " preset";
             int number = 1;
+            if (isReservedName (name))
+                ++number;
+            auto numbered = [&] { return fileFor (number == 1 ? name : name + " (" + juce::String (number) + ")"); };
+            kept = numbered();
             while (kept.existsAsFile() && ! kept.hasIdenticalContentTo (file))
-                kept = fileFor (name + " (" + juce::String (++number) + ")");
+            {
+                ++number;
+                kept = numbered();
+            }
             if (! kept.existsAsFile() && ! file.copyFileTo (kept))
                 return "Couldn't copy " + file.getFileName() + " into the presets folder.";
         }
@@ -212,11 +251,22 @@ namespace Zanders
         if (marker.existsAsFile() || presetFolder.createDirectory().failed())
             return 0;
 
+        // The marker is only left once every one is there, so one that couldn't
+        // be written (a full disk, say) is tried again next time.
         int written = 0;
+        bool allThere = true;
         for (const auto& factory : config.factory)
-            if (const auto file = fileFor (factory.name); ! file.existsAsFile() && write (makePreset (factory), file).isEmpty())
+        {
+            const auto file = fileFor (factory.name);
+            if (file.existsAsFile())
+                continue;
+            if (write (makePreset (factory), file).isEmpty())
                 ++written;
-        marker.create();
+            else
+                allThere = false;
+        }
+        if (allThere)
+            marker.create();
         return written;
     }
 
