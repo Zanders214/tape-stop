@@ -129,14 +129,17 @@ if(TAPESTOP_BUILD_TESTS)
         JUCE_STANDALONE_APPLICATION=1
         JUCE_USE_CURL=0
         JUCE_WEB_BROWSER=0)
+    # Coverage builds leave out JUCE's recommended config flags: they add -O3
+    # after the target's own options, which would override the -O0 below.
     target_link_libraries(TapeStopTests
         PRIVATE
             juce::juce_audio_basics
-            juce::juce_recommended_config_flags
+            $<$<NOT:$<BOOL:${TAPESTOP_ENABLE_COVERAGE}>>:juce::juce_recommended_config_flags>
             juce::juce_recommended_warning_flags)
 
     # Coverage instrumentation for the DSP core, fed to SonarQube from CI. Only
-    # the test target is instrumented, and -O0 keeps gcov's line mapping honest.
+    # the test target is instrumented, and -O0 keeps gcov's line and branch
+    # counts honest (at -O3 the optimiser merges and duplicates branches).
     if(TAPESTOP_ENABLE_COVERAGE)
         target_compile_options(TapeStopTests PRIVATE --coverage -O0 -g)
         target_link_options(TapeStopTests PRIVATE --coverage)

@@ -57,8 +57,13 @@ jobs:
 
       # Convert gcov data to SonarQube's generic coverage format, scoped to our
       # source (Source/), so SonarQube reports real coverage for the DSP core.
+      # gcov counts the exception edge of every call that may throw as a branch;
+      # those, and branches the compiler marks unreachable, aren't code paths a
+      # test could take, so they're left out of the branch coverage.
       - name: Generate coverage report
-        run: gcovr --root "$PWD" --filter 'Source/' --sonarqube --output coverage.xml build
+        run: >
+          gcovr --root "$PWD" --filter 'Source/' --exclude-throw-branches --exclude-unreachable-branches
+          --sonarqube --output coverage.xml build
 
       # On pull requests, wait for the Quality Gate and fail the check if it is
       # red — this enforces quality on new code before it merges. On pushes to

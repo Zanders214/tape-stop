@@ -1,6 +1,7 @@
 #include "ZandersPresetManager.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace Zanders
 {
@@ -86,9 +87,12 @@ namespace Zanders
             if (withId == nullptr || ! isSoundParameter (withId->getParameterID()))
                 continue;
 
+            // A value that isn't a finite number (a damaged or hand-edited file
+            // saying "nan") counts as missing: JUCE's range clamps let NaN through.
             const auto saved = preset.getChildWithProperty ("id", withId->getParameterID());
-            const float normalised = saved.isValid() ? withId->convertTo0to1 ((float) saved.getProperty ("value"))
-                                                     : withId->getDefaultValue();
+            const auto value = saved.isValid() ? (float) saved.getProperty ("value") : 0.0f;
+            const float normalised = saved.isValid() && std::isfinite (value) ? withId->convertTo0to1 (value)
+                                                                               : withId->getDefaultValue();
             withId->beginChangeGesture();
             withId->setValueNotifyingHost (normalised);
             withId->endChangeGesture();
