@@ -66,17 +66,22 @@ ROOTS="$WORK/roots"
 rm -rf "$WORK" "$OUTPUT"
 mkdir -p "$COMP" "$ROOTS/vst3" "$ROOTS/au" "$ROOTS/app" "$(dirname "$OUTPUT")"
 
-ditto "$VST3" "$ROOTS/vst3/$PRODUCT.vst3"
-ditto "$AU"   "$ROOTS/au/$PRODUCT.component"
-ditto "$APP"  "$ROOTS/app/$PRODUCT.app"
+# Without extended attributes: in a synced folder (iCloud Drive's ~/Documents)
+# the build's bundles carry Finder info, which pkgbuild would package as ._ files.
+ditto --norsrc --noextattr --noqtn "$VST3" "$ROOTS/vst3/$PRODUCT.vst3"
+ditto --norsrc --noextattr --noqtn "$AU"   "$ROOTS/au/$PRODUCT.component"
+ditto --norsrc --noextattr --noqtn "$APP"  "$ROOTS/app/$PRODUCT.app"
 
 # --- Force non-relocatable installs (always land in the exact folder) --------
+# pkgbuild marks bundles relocatable by default: if Installer finds another copy
+# with the same bundle ID anywhere on the disk (a build folder, a copy in
+# ~/Library/Audio/Plug-Ins), it updates THAT copy instead. -replace also inserts
+# the key where pkgbuild left it out (it does for some bundle types).
 mk_plist () {  # $1 = staging root, $2 = output component plist
   pkgbuild --analyze --root "$1" "$2" >/dev/null
-  local n i=0
-  n=$(/usr/libexec/PlistBuddy -c "Print" "$2" | grep -c "BundleIsRelocatable" || true)
-  while [[ "$i" -lt "$n" ]]; do
-    /usr/libexec/PlistBuddy -c "Set :$i:BundleIsRelocatable false" "$2" 2>/dev/null || true
+  local i=0
+  while /usr/libexec/PlistBuddy -c "Print :$i" "$2" >/dev/null 2>&1; do
+    plutil -replace "$i.BundleIsRelocatable" -bool NO "$2"
     i=$((i + 1))
   done
 }
