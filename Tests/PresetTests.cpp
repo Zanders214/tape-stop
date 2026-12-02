@@ -219,8 +219,10 @@ void testFactoryRetry (const juce::File& root)
     const auto& factory = presets.getConfig().factory;
 
     // A folder where a preset's file should go stops that one being written.
+    // It mustn't be empty: on Linux JUCE replaces a file by deleting what's
+    // in the way first, and an empty folder can be deleted.
     const auto blocked = presets.fileFor (factory.front().name);
-    blocked.createDirectory();
+    blocked.getChildFile ("in the way").create();
     check (presets.installFactoryPresets() == (int) factory.size() - 1, "the others are written");
     blocked.deleteRecursively();
     check (presets.installFactoryPresets() == 1 && blocked.existsAsFile(), "and the missing one is tried again next time");
