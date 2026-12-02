@@ -115,6 +115,10 @@ cmake -B build -DJUCE_PATH=/path/to/JUCE -DCMAKE_BUILD_TYPE=Release
 cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
 ```
 
+The plug-ins run on macOS 10.13 or later: `CMakeLists.txt` sets
+`CMAKE_OSX_DEPLOYMENT_TARGET`, because left unset it follows the SDK (macOS 26 with
+Xcode 26) and the binaries refuse to load on anything older.
+
 ### macOS installer (.pkg)
 
 After a Release build, package the plug-ins into a double-clickable installer
@@ -131,15 +135,42 @@ packaging/build_installer.sh
 
 The installer lands at `build/installer/TapeStop-macOS-v<version>-Installer.pkg`.
 It offers a **Customize** screen so users can deselect formats, and the version
-is read from `CMakeLists.txt`. To sign it for distribution, set a Developer ID:
+is read from `CMakeLists.txt`. Every bundle is non-relocatable, so it always lands
+in those folders rather than on another copy of Tape Stop that Installer finds on
+the disk. To sign it for distribution, set a Developer ID:
 
 ```sh
 SIGN_IDENTITY="Developer ID Installer: Your Name (TEAMID)" packaging/build_installer.sh
 ```
 
-Without a signing identity the `.pkg` is unsigned, so Gatekeeper warns on first
-open (right-click → **Open**, or allow under **System Settings → Privacy &
-Security**).
+Without a signing identity the `.pkg` is unsigned, so Gatekeeper blocks it on first
+open: allow it under **System Settings → Privacy & Security** (**Open Anyway**).
+
+### macOS uninstaller (.pkg)
+
+macOS Installer has no uninstall mode, so Tape Stop ships a second package that
+installs nothing and runs `packaging/uninstall.sh`:
+
+```sh
+packaging/build_uninstaller.sh
+```
+
+It lands at `build/installer/TapeStop-macOS-v<version>-Uninstaller.pkg` (signed the
+same way, with `SIGN_IDENTITY`). It removes the VST3, AU and app, any copies of the
+plug-ins in a user's own `~/Library/Audio/Plug-Ins`, and the installer's receipts,
+keeping settings and presets. `sudo packaging/uninstall.sh` does the same without
+the package. Attach it to a release next to the installer.
+
+### Windows installer (.exe)
+
+On Windows, with [Inno Setup](https://jrsoftware.org/isinfo.php) 6.3 or later
+installed, `packaging/windows/build-installer.ps1` builds
+`dist/TapeStop-Windows-v<version>-Setup.exe` after a Release build. It installs
+the VST3 in `C:\Program Files\Common Files\VST3` and the standalone app in
+`C:\Program Files\ZandersAudio\Tape Stop`, either one optional. Settings → Apps,
+or **Uninstall Tape Stop** in the Start menu, removes them. The Build workflow builds
+and tests it (see [CI](#ci)); attach its `TapeStop-Windows-Installer` artifact to a
+release.
 
 ### Linux build dependencies
 
@@ -154,8 +185,8 @@ packages are not needed.)
 
 ## Installing in Ableton (Windows)
 
-1. Copy `Tape Stop.vst3` into your VST3 folder, e.g.
-   `C:\Program Files\Common Files\VST3`.
+1. Run `TapeStop-Windows-v<version>-Setup.exe`, or copy `Tape Stop.vst3` into your
+   VST3 folder, e.g. `C:\Program Files\Common Files\VST3`.
 2. In Ableton: **Options → Preferences → Plug-Ins**, enable **VST3** and rescan.
 3. Drop **Tape Stop** onto an audio track and automate the **Stop** parameter.
 
@@ -164,7 +195,9 @@ packages are not needed.)
 `.github/workflows/build.yml` builds the **Windows** VST3 on pushes to `dev` /
 `main` (not on pull requests: it rarely fails and takes the longest), runs the DSP
 and preset tests (`ctest`), validates the plugin with **pluginval**, and uploads
-the binary as a downloadable artifact. To build a PR on Windows before it merges,
+the binary as a downloadable artifact. It also builds the Windows installer and
+tries it out (a silent install with every part where hosts and Windows look for it,
+a clean uninstall, then the VST3 alone), uploading it as `TapeStop-Windows-Installer`. To build a PR on Windows before it merges,
 start it by hand from the Actions tab (Build > Run workflow).
 
 The test and performance workflows still run on every pull request as well as on
