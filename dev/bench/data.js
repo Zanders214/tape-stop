@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796208107452,
+  "lastUpdate": 1796208850656,
   "repoUrl": "https://github.com/ZandersAudio/tape-stop",
   "entries": {
     "Tape Stop DSP": [
@@ -696,6 +696,45 @@ window.BENCHMARK_DATA = {
           {
             "name": "processBlock (running)",
             "value": 4440.107,
+            "unit": "ns/block"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "152227414+Zanders214@users.noreply.github.com",
+            "name": "Dennis Zanders",
+            "username": "Zanders214"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "20838be38fe6386204eaaf13d7226c2aa6d74aff",
+          "message": "Merge pull request #26 from ZandersAudio/chore/release-0.2.1\n\nBump the version to 0.2.1",
+          "timestamp": "2026-12-02T11:47:04+01:00",
+          "tree_id": "e283202e3e15fa7f92ccd789635fd42bc7ed2430",
+          "url": "https://github.com/ZandersAudio/tape-stop/commit/20838be38fe6386204eaaf13d7226c2aa6d74aff"
+        },
+        "date": 1796208850156,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 3927.709,
+            "unit": "ns/block"
+          },
+          {
+            "name": "DSP load @48k/512",
+            "value": 0.037,
+            "unit": "%"
+          },
+          {
+            "name": "processBlock (running)",
+            "value": 4408.68,
             "unit": "ns/block"
           }
         ]
