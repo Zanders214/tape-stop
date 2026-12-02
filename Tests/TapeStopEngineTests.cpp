@@ -399,13 +399,21 @@ void testSpinUpAfterLongHold()
 
         // 60 % of the way through the spin-up the tape is still well below
         // full speed ((1 - 0.4)^exponent), so it must sound well below the
-        // input's pitch. Dragged at unity it would read ~40 per 20 ms.
-        const int win  = (int) (sr * 0.02);
-        const int at   = nRun + nHold + (int) (sr * startMs / 1000.0 * 0.6);
-        const int slow = countZeroCrossings (d, at, win);
-        const int unity = (int) (2.0 * freq * win / sr);
-        check (slow < unity / 2,
-               what + ": crossings 60% into the spin-up " + std::to_string (slow) + " < half of unity " + std::to_string (unity));
+        // input's pitch, but not silent. Dragged at unity it would read ~40
+        // per 20 ms; muted, 0. By 90 % it must have risen.
+        const int win    = (int) (sr * 0.02);
+        auto crossingsAt = [&] (double share)
+        {
+            return countZeroCrossings (d, nRun + nHold + (int) (sr * startMs / 1000.0 * share), win);
+        };
+        const int slow   = crossingsAt (0.6);
+        const int faster = crossingsAt (0.9);
+        const int unity  = (int) (2.0 * freq * win / sr);
+        check (slow > 0 && slow < unity / 2,
+               what + ": crossings 60% into the spin-up " + std::to_string (slow) + " are above 0 and below half of unity "
+                   + std::to_string (unity));
+        check (faster > slow,
+               what + ": and rise by 90% (" + std::to_string (faster) + " > " + std::to_string (slow) + ")");
 
         const int delay = measureImpulseDelay (engine, (int) (sr * 1.0));
         check (delay >= 0 && delay <= 8, what + ": and it still returns to live (delay " + std::to_string (delay) + ")");
@@ -467,8 +475,10 @@ void testNonFiniteSettingsIgnored()
     std::printf ("Non-finite settings are ignored:\n");
     constexpr double sr = 48000.0;
 
+    // Spin Up, so the Start time is used after a full stop (Snap skips it).
     TapeStopEngine engine;
     engine.prepare (sr, 1, 5.0);
+    engine.setReturnMode (TapeStopEngine::ReturnMode::SpinUp);
     engine.setTimes (200.0f, 200.0f);
     engine.setCurve (std::numeric_limits<float>::quiet_NaN());
     engine.setTimes (std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity());
@@ -482,10 +492,21 @@ void testNonFiniteSettingsIgnored()
         for (int i = 0; i < buf.getNumSamples(); ++i)
             allFinite = allFinite && std::isfinite (buf.getSample (0, i));
     };
+
+    // Halfway through each 200 ms ramp the phase is ~0.5, so both times
+    // survived the invalid update. (A NaN Stop time clamps to 1 ms, and an
+    // infinite Start time never ramps: either would read ~1 here.)
     run (false, 0.1);
-    run (true,  0.5);
+    run (true,  0.1);
+    const float halfwayDown = engine.getPhase();
+    run (true,  0.4);
+    run (false, 0.1);
+    const float halfwayUp = engine.getPhase();
     run (false, 0.5);
 
+    check (std::abs (halfwayDown - 0.5f) < 0.05f && std::abs (halfwayUp - 0.5f) < 0.05f,
+           "the Stop and Start times are kept (phase halfway down " + std::to_string (halfwayDown)
+               + ", halfway up " + std::to_string (halfwayUp) + ")");
     check (allFinite, "the output stays finite through a stop and start");
     check (measureImpulseDelay (engine, (int) (sr * 0.5)) == 0, "and returns to transparent passthrough");
 }
