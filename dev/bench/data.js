@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796208850656,
+  "lastUpdate": 1796209330885,
   "repoUrl": "https://github.com/ZandersAudio/tape-stop",
   "entries": {
     "Tape Stop DSP": [
@@ -735,6 +735,45 @@ window.BENCHMARK_DATA = {
           {
             "name": "processBlock (running)",
             "value": 4408.68,
+            "unit": "ns/block"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "152227414+Zanders214@users.noreply.github.com",
+            "name": "Dennis Zanders",
+            "username": "Zanders214"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "ffa9e2cefd463154e9989ba5fe85872eaf1b94f5",
+          "message": "Merge pull request #25 from ZandersAudio/dev\n\nRelease: Spin Up, Snap and preset fixes",
+          "timestamp": "2026-12-02T11:55:30+01:00",
+          "tree_id": "e283202e3e15fa7f92ccd789635fd42bc7ed2430",
+          "url": "https://github.com/ZandersAudio/tape-stop/commit/ffa9e2cefd463154e9989ba5fe85872eaf1b94f5"
+        },
+        "date": 1796209330211,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 3947.76,
+            "unit": "ns/block"
+          },
+          {
+            "name": "DSP load @48k/512",
+            "value": 0.037,
+            "unit": "%"
+          },
+          {
+            "name": "processBlock (running)",
+            "value": 4425.595,
             "unit": "ns/block"
           }
         ]
