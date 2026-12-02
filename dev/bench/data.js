@@ -1,6 +1,6 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796138891814,
-  "repoUrl": "https://github.com/Zanders214/tape-stop",
+  "lastUpdate": 1796207530261,
+  "repoUrl": "https://github.com/ZandersAudio/tape-stop",
   "entries": {
     "Tape Stop DSP": [
       {
@@ -618,6 +618,45 @@ window.BENCHMARK_DATA = {
           {
             "name": "processBlock (running)",
             "value": 2979.335,
+            "unit": "ns/block"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "152227414+Zanders214@users.noreply.github.com",
+            "name": "Dennis Zanders",
+            "username": "Zanders214"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "2c5d05e3dcdd51c9c1549ceda537b98a8a12149b",
+          "message": "Merge pull request #23 from ZandersAudio/fix/spinup-snap-nan\n\nFix Spin Up after a long hold, the Snap click, and NaN presets",
+          "timestamp": "2026-12-02T11:26:58+01:00",
+          "tree_id": "3302e108b5dbed917608198a086f126988478ce7",
+          "url": "https://github.com/ZandersAudio/tape-stop/commit/2c5d05e3dcdd51c9c1549ceda537b98a8a12149b"
+        },
+        "date": 1796207529664,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 2859.423,
+            "unit": "ns/block"
+          },
+          {
+            "name": "DSP load @48k/512",
+            "value": 0.027,
+            "unit": "%"
+          },
+          {
+            "name": "processBlock (running)",
+            "value": 3316.215,
             "unit": "ns/block"
           }
         ]
