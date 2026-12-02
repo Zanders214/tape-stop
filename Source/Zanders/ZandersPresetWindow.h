@@ -118,6 +118,9 @@ namespace Zanders
         /** Where what the prompt shows goes. */
         juce::Rectangle<int> getContentArea() const noexcept { return content; }
 
+        /** Leaves only the confirm key (a message that needs no choice). Escape still closes it. */
+        void hideCancel() { cancelButton.setVisible (false); }
+
     private:
         juce::Rectangle<int> content;
         const juce::String   title;
@@ -166,9 +169,10 @@ namespace Zanders
 
         void update()
         {
-            const auto name = nameField.getText().trim();
+            // The name it would be saved under: none for an empty name or Init.
+            const auto name = PresetManager::saveableName (nameField.getText());
             confirm().setButtonText (name.isNotEmpty() && presets.fileFor (name).existsAsFile() ? "REPLACE" : "SAVE");
-            confirm().setEnabled (juce::File::createLegalFileName (name).isNotEmpty());
+            confirm().setEnabled (name.isNotEmpty());
         }
 
         const PresetManager& presets;
@@ -202,6 +206,33 @@ namespace Zanders
         const juce::String name;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PresetDeletePrompt)
+    };
+
+    /** Tells of something that went wrong (a preset that couldn't be loaded,
+        saved...), on the editor like the other prompts rather than in a
+        window of its own, which a host could put behind itself. OK closes it. */
+    class PresetMessagePrompt final : public PresetPrompt
+    {
+    public:
+        PresetMessagePrompt (const juce::String& titleText, const juce::String& messageText, float faceWidth)
+            : PresetPrompt (titleText, "OK", 44.0f, faceWidth), message (messageText)
+        {
+            hideCancel();
+        }
+
+        const juce::String& getMessage() const noexcept { return message; }
+
+    private:
+        void paintContent (juce::Graphics& g) const override
+        {
+            g.setFont (Fonts::legend (13.0f * scale(), false, 0.02f));
+            g.setColour (theme().ink);
+            g.drawFittedText (message, getContentArea(), juce::Justification::centredLeft, 3, 1.0f);
+        }
+
+        const juce::String message;
+
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PresetMessagePrompt)
     };
 
     /**
@@ -403,8 +434,9 @@ namespace Zanders
             return &deleting;
         }
 
-        PresetNamePrompt*   getNamePrompt() noexcept   { return dynamic_cast<PresetNamePrompt*> (prompt.get()); }
-        PresetDeletePrompt* getDeletePrompt() noexcept { return dynamic_cast<PresetDeletePrompt*> (prompt.get()); }
+        PresetNamePrompt*    getNamePrompt() noexcept    { return dynamic_cast<PresetNamePrompt*> (prompt.get()); }
+        PresetDeletePrompt*  getDeletePrompt() noexcept  { return dynamic_cast<PresetDeletePrompt*> (prompt.get()); }
+        PresetMessagePrompt* getMessagePrompt() noexcept { return dynamic_cast<PresetMessagePrompt*> (prompt.get()); }
 
         /** Closes the open prompt: 1 saves or deletes, 0 cancels. */
         void finishPrompt (int result)
@@ -423,10 +455,23 @@ namespace Zanders
                 if (result == 1)
                     report (presets.remove (doomed), "Couldn't delete the preset");
             }
+            else
+            {
+                prompt.reset();   // a message, read
+            }
             refresh();
             reloadPanel();
-            if (panel != nullptr)
+            if (panel != nullptr && prompt == nullptr)
                 panel->focus();
+        }
+
+        /** Tells of an error over the editor (nothing when `error` is empty). */
+        void report (const juce::String& error, const juce::String& title)
+        {
+            if (error.isEmpty())
+                return;
+            auto& message = show (std::make_unique<PresetMessagePrompt> (title.toUpperCase(), error, designWidth));
+            message.setOnFinish ([this] (int result) { finishLater (result); });
         }
 
     private:
@@ -505,7 +550,7 @@ namespace Zanders
                                   [safe = juce::Component::SafePointer (this)] (const juce::FileChooser& fc)
             {
                 if (safe != nullptr && fc.getResult() != juce::File())
-                    report (safe->presets.exportTo (fc.getResult()), "Couldn't export the preset");
+                    safe->report (safe->presets.exportTo (fc.getResult()), "Couldn't export the preset");
             });
         }
 
@@ -517,17 +562,11 @@ namespace Zanders
             {
                 if (safe != nullptr && fc.getResult().existsAsFile())
                 {
-                    report (safe->presets.importFrom (fc.getResult()), "Couldn't import that preset");
+                    safe->report (safe->presets.importFrom (fc.getResult()), "Couldn't import that preset");
                     safe->refresh();
                     safe->reloadPanel();
                 }
             });
-        }
-
-        static void report (const juce::String& error, const juce::String& title)
-        {
-            if (error.isNotEmpty())
-                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, title, error);
         }
 
         // legend-window: 11 px at the window's 18 px height, 0.12 em.

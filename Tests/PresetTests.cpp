@@ -19,7 +19,9 @@
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <atomic>
 #include <string>
+#include <thread>
 
 namespace
 {
@@ -198,6 +200,113 @@ void testUserPresets (TapeStopAudioProcessor& p, const juce::File& root)
     restored.getPresets().setFolder (presets.getFolder());
     restored.setStateInformation (saved.getData(), (int) saved.getSize());
     check (restored.getPresets().getCurrentName() == "Tape Halt", "the preset's name is saved with the project");
+    check (! p.getApvts().state.hasProperty ("presetName"),
+           "  in the saved copy only: the live parameter tree isn't touched (a host may save from any thread)");
+
+    presets.loadInit();
+    p.getStateInformation (saved);
+    restored.setStateInformation (saved.getData(), (int) saved.getSize());
+    check (restored.getPresets().getCurrentName().isEmpty(), "  and a project with no preset in use restores none");
+
+    // Init is the default sound's name, and a leading dot would hide the file.
+    check (presets.save ("Init").contains ("Init is the default sound") && presets.save (" INIT ").isNotEmpty()
+             && ! presets.fileFor ("Init").existsAsFile(),
+           "no preset can be saved as Init");
+    check (presets.save ("..Hidden").isEmpty() && presets.fileFor ("Hidden").existsAsFile() && presets.getCurrentName() == "Hidden",
+           "a leading dot is dropped, so the file isn't hidden");
+    presets.remove ("Hidden");
+    check (presets.save (". .Hidden").isEmpty() && presets.fileFor ("Hidden").existsAsFile() && presets.getCurrentName() == "Hidden",
+           "  and so is a run of dots and spaces");
+    presets.remove ("Hidden");
+    const auto initFile = root.getChildFile ("Init.tapestop");
+    presets.exportTo (initFile);
+    check (presets.importFrom (initFile).isEmpty() && presets.getCurrentName() == "Init (2)" && ! presets.fileFor ("Init").existsAsFile(),
+           "an imported file called Init is kept as Init (2)");
+    presets.remove ("Init (2)");
+
+    // An Init.tapestop already in the folder (from before Init was reserved) gets the same rule.
+    const auto oldInit = presets.fileFor ("Init");
+    presets.exportTo (oldInit);
+    check (presets.importFrom (oldInit).isEmpty() && presets.getCurrentName() == "Init (2)" && oldInit.existsAsFile(),
+           "  wherever it is: one in the folder is imported as Init (2), and left as it was");
+    presets.remove ("Init (2)");
+    oldInit.deleteFile();
+
+    // A name as long as a file name gets: the number still fits.
+    const auto longName = juce::String::repeatedString ("a", 150);
+    const auto longFile = root.getChildFile (longName + ".tapestop");
+    setParam (p, "curve", 0.1f);
+    presets.exportTo (longFile);
+    presets.importFrom (longFile);
+    const auto first = presets.getCurrentName();
+    setParam (p, "curve", 0.3f);
+    presets.exportTo (longFile);
+    check (presets.importFrom (longFile).isEmpty() && presets.getCurrentName().endsWith (" (2)")
+             && presets.getCurrentName().length() <= 128 && presets.fileFor (presets.getCurrentName()).existsAsFile()
+             && presets.fileFor (first).existsAsFile(),
+           "a different preset with a very long name is numbered too");
+    presets.remove (presets.getCurrentName());
+    presets.remove (first);
+}
+
+void testStateWhileLoading (TapeStopAudioProcessor& p)
+{
+    std::printf ("Saving the project while a preset loads:\n");
+    auto& presets = p.getPresets();
+    setParam (p, "curve", 0.15f);
+    presets.save ("Low Curve");
+    setParam (p, "curve", 0.85f);
+    presets.save ("High Curve");
+
+    // A host may save from its own thread. Whatever preset each copy names,
+    // its parameters are that preset's.
+    std::atomic<bool> loading { true };
+    int named = 0, wrong = 0;
+    std::thread host ([&]
+    {
+        while (loading)
+        {
+            const auto state = presets.copyState();
+            const auto name = state.getProperty ("presetName").toString();
+            const float curve = state.getChildWithProperty ("id", "curve").getProperty ("value");
+            if (name.isEmpty())
+                continue;
+            ++named;
+            if (! approx (curve, name == "Low Curve" ? 0.15f : 0.85f))
+                ++wrong;
+        }
+    });
+    for (int i = 0; i < 3000; ++i)
+        presets.load (presets.fileFor (i % 2 == 0 ? "Low Curve" : "High Curve"));
+    loading = false;
+    host.join();
+    check (named > 0 && wrong == 0, "a saved state's preset name always goes with its parameters ("
+                                        + std::to_string (named) + " copies)");
+
+    presets.remove ("Low Curve");
+    presets.remove ("High Curve");
+}
+
+void testFactoryRetry (const juce::File& root)
+{
+    std::printf ("Factory presets that couldn't be written:\n");
+    TapeStopAudioProcessor p;
+    auto& presets = p.getPresets();
+    presets.setFolder (root.getChildFile ("Retry"));
+    const auto& factory = presets.getConfig().factory;
+
+    // A folder where a preset's file should go stops that one being written.
+    // It mustn't be empty: on Linux JUCE replaces a file by deleting what's
+    // in the way first, and an empty folder can be deleted.
+    const auto blocked = presets.fileFor (factory.front().name);
+    blocked.getChildFile ("in the way").create();
+    check (presets.installFactoryPresets() == (int) factory.size() - 1, "the others are written");
+    const auto deleted = presets.fileFor (factory.back().name);
+    deleted.deleteFile();
+    blocked.deleteRecursively();
+    check (presets.installFactoryPresets() == 1 && blocked.existsAsFile(), "and the missing one is tried again next time");
+    check (! deleted.existsAsFile(), "  while one deleted since it was written stays deleted");
+    check (presets.installFactoryPresets() == 0, "then, with all there, never again");
 }
 
 void testEditor (TapeStopAudioProcessor& p)
@@ -298,9 +407,12 @@ void testEditor (TapeStopAudioProcessor& p)
         naming->field().setText ("Tape Halt", true);
         pump();   // a text field tells of a change asynchronously
         check (naming->confirm().getButtonText() == "REPLACE", "it says REPLACE for a name that's taken");
+        naming->field().setText (" init ", true);
+        pump();
+        check (! naming->confirm().isEnabled(), "it can't be saved as Init, the default sound");
         naming->field().setText ("Bridge Stop", true);
         pump();
-        check (naming->confirm().getButtonText() == "SAVE", "and SAVE for a new one");
+        check (naming->confirm().getButtonText() == "SAVE" && naming->confirm().isEnabled(), "and SAVE for a new one");
         naming->confirm().triggerClick();
         pump();
         pump();
@@ -325,6 +437,21 @@ void testEditor (TapeStopAudioProcessor& p)
         pump();
         pump();
         check (! presets.fileFor ("Bridge Stop").existsAsFile() && presets.getCurrentName().isEmpty(), "DELETE removes it");
+    }
+
+    // An error is told over the editor, not in a window of its own.
+    presets.loadInit();
+    window->press (Zanders::PresetsPanel::Key::update);
+    auto* message = window->getMessagePrompt();
+    check (message != nullptr && message->getParentComponent() == editor.get()
+             && message->getMessage() == "There's no saved preset to update.",
+           "an error is shown over the editor");
+    if (message != nullptr)
+    {
+        message->keyPressed (juce::KeyPress (juce::KeyPress::returnKey));
+        pump();
+        pump();
+        check (window->getMessagePrompt() == nullptr && window->getPanel() == panel, "and OK closes it, leaving the panel");
     }
 
     // Paint everything once, in a host's size and twice that.
@@ -360,8 +487,10 @@ int main()
 
         testFactoryPresets (p);
         testUserPresets (p, root);
+        testStateWhileLoading (p);
         testEditor (p);
     }
+    testFactoryRetry (root);
 
     root.deleteRecursively();
     std::printf ("\n%s (%d failure%s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures, failures == 1 ? "" : "s");

@@ -135,7 +135,9 @@ juce::AudioProcessorEditor* TapeStopAudioProcessor::createEditor()
 
 void TapeStopAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    if (auto xml = apvts.copyState().createXml())
+    // The parameters with the preset's name, taken together: a host may call
+    // this on any thread, while a preset loads on the message thread.
+    if (auto xml = presets.copyState().createXml())
         copyXmlToBinary (*xml, destData);
 }
 
@@ -143,7 +145,7 @@ void TapeStopAudioProcessor::setStateInformation (const void* data, int sizeInBy
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
         if (xml->hasTagName (apvts.state.getType()))
-            apvts.replaceState (juce::ValueTree::fromXml (*xml));
+            presets.replaceState (juce::ValueTree::fromXml (*xml));
 }
 
 // This creates new instances of the plugin.
