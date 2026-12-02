@@ -9,7 +9,30 @@ namespace Zanders
         const juce::Identifier parameterTag  { "PARAM" };
         const juce::Identifier currentNameId { "presetName" };   // on the plug-in's state, saved with the project
         constexpr int formatVersion = 1;
+        constexpr int maxNameLength = 128;          // what juce::File::createLegalFileName cuts a name to
+        constexpr int mostNumberedCopies = 10000;   // an import gives up looking for a free name after this
     }
+
+    struct PresetManager::ScopedChange
+    {
+        explicit ScopedChange (PresetManager& m) : manager (m)
+        {
+            manager.changingThread = juce::Thread::getCurrentThreadId();
+            ++manager.activeChanges;
+            ++manager.changeGeneration;
+        }
+
+        ~ScopedChange()
+        {
+            ++manager.changeGeneration;
+            --manager.activeChanges;
+        }
+
+        ScopedChange (const ScopedChange&) = delete;
+        ScopedChange& operator= (const ScopedChange&) = delete;
+
+        PresetManager& manager;
+    };
 
     PresetManager::PresetManager (juce::AudioProcessorValueTreeState& s, Config c)
         : state (s), config (std::move (c)), presetFolder (defaultFolder (config.pluginName))
@@ -49,19 +72,63 @@ namespace Zanders
         currentName = name;
     }
 
-    void PresetManager::writeCurrentName (juce::ValueTree& stateCopy) const
+    juce::ValueTree PresetManager::copyState() const
     {
-        stateCopy.setProperty (currentNameId, getCurrentName(), nullptr);
+        // A load on this thread (a host saving from inside a parameter change)
+        // can't finish while we wait, and one elsewhere normally takes well
+        // under a millisecond: wait a little for it, then name no preset.
+        const auto giveUpAt = juce::Time::getMillisecondCounter() + 250;
+        for (;;)
+        {
+            const auto generation = changeGeneration.load();
+            const bool changing = activeChanges.load() > 0;
+            if (changing && changingThread.load() == juce::Thread::getCurrentThreadId())
+                break;
+
+            if (! changing)
+            {
+                auto copy = state.copyState();
+                const auto name = getCurrentName();
+                if (activeChanges.load() == 0 && changeGeneration.load() == generation)
+                {
+                    copy.setProperty (currentNameId, name, nullptr);
+                    return copy;
+                }
+            }
+
+            if (juce::Time::getMillisecondCounter() > giveUpAt)
+                break;
+            juce::Thread::yield();
+        }
+
+        auto copy = state.copyState();
+        copy.setProperty (currentNameId, juce::String(), nullptr);
+        return copy;
     }
 
-    void PresetManager::readCurrentName (const juce::ValueTree& savedState)
+    void PresetManager::replaceState (const juce::ValueTree& savedState)
     {
+        const ScopedChange change (*this);
         setCurrentName (savedState.getProperty (currentNameId).toString());
+        auto parameters = savedState.createCopy();
+        parameters.removeProperty (currentNameId, nullptr);   // the name lives here, not on the live tree
+        state.replaceState (parameters);
+    }
+
+    juce::String PresetManager::normalisedName (const juce::String& typed)
+    {
+        // The whole leading run of dots and spaces: trimming them one kind at a
+        // time would leave ". .Hidden" as ".Hidden", a hidden file.
+        const auto legal = juce::File::createLegalFileName (typed.trim());
+        int start = 0;
+        while (start < legal.length() && (legal[start] == '.' || juce::CharacterFunctions::isWhitespace (legal[start])))
+            ++start;
+        return legal.substring (start).trimEnd();
     }
 
     juce::String PresetManager::saveableName (const juce::String& typed)
     {
-        const auto name = juce::File::createLegalFileName (typed.trim()).trimCharactersAtStart (".").trim();
+        const auto name = normalisedName (typed);
         return isReservedName (name) ? juce::String() : name;
     }
 
@@ -128,7 +195,7 @@ namespace Zanders
     {
         const auto saveable = saveableName (name);
         if (saveable.isEmpty())
-            return isReservedName (juce::File::createLegalFileName (name.trim()).trimCharactersAtStart ("."))
+            return isReservedName (normalisedName (name))
                        ? "Init is the default sound. Give the preset another name."
                        : "Give the preset a name.";
         return writeAs (saveable);
@@ -182,14 +249,18 @@ namespace Zanders
 
     juce::String PresetManager::load (const juce::File& file)
     {
-        if (! apply (read (file)))
+        const auto preset = read (file);
+        if (! preset.hasType (config.presetTag))
             return notAPreset (file);
+        const ScopedChange change (*this);
+        apply (preset);
         setCurrentName (file.getFileNameWithoutExtension());
         return {};
     }
 
     void PresetManager::loadInit()
     {
+        const ScopedChange change (*this);
         apply (juce::ValueTree (config.presetTag));   // mentions nothing, so all of it returns to its default
         setCurrentName ({});
     }
@@ -200,34 +271,47 @@ namespace Zanders
         if (! preset.hasType (config.presetTag))
             return notAPreset (file);
 
-        // Keep a copy beside the others, under its own name (numbered if another
-        // preset has it, or it's Init's); the same file imported again isn't
-        // copied twice.
+        // Keep a copy beside the others, under its own name made legal like a
+        // saved preset's (numbered if another preset has it, or it's Init's);
+        // the same file imported again isn't copied twice. A file already in
+        // the folder under a name that keeps that rule is used as it is; any
+        // other (say an old Init.tapestop there) gets a numbered copy and
+        // stays as it was.
+        auto name = normalisedName (file.getFileNameWithoutExtension());
+        if (name.isEmpty())
+            name = config.pluginName + " preset";
+
         auto kept = file;
-        if (file.getParentDirectory() != presetFolder)
+        const bool keptAsItIs = file.getParentDirectory() == presetFolder && file.hasFileExtension (config.fileExtension)
+                                  && name == file.getFileNameWithoutExtension() && ! isReservedName (name);
+        if (! keptAsItIs)
         {
             if (const auto made = presetFolder.createDirectory(); made.failed())
                 return "Couldn't make the presets folder: " + made.getErrorMessage();
-            auto name = juce::File::createLegalFileName (file.getFileNameWithoutExtension().trim()).trimCharactersAtStart (".").trim();
-            if (name.isEmpty())
-                name = config.pluginName + " preset";
-            int number = 1;
-            if (isReservedName (name))
-                ++number;
-            auto numbered = [&] { return fileFor (number == 1 ? name : name + " (" + juce::String (number) + ")"); };
-            kept = numbered();
+            int number = isReservedName (name) ? 2 : 1;
+            kept = numberedFileFor (name, number);
             while (kept.existsAsFile() && ! kept.hasIdenticalContentTo (file))
             {
-                ++number;
-                kept = numbered();
+                if (++number > mostNumberedCopies)
+                    return "Couldn't find a free name for " + file.getFileName() + " in the presets folder.";
+                kept = numberedFileFor (name, number);
             }
             if (! kept.existsAsFile() && ! file.copyFileTo (kept))
                 return "Couldn't copy " + file.getFileName() + " into the presets folder.";
         }
 
+        const ScopedChange change (*this);
         apply (preset);
         setCurrentName (kept.getFileNameWithoutExtension());
         return {};
+    }
+
+    juce::File PresetManager::numberedFileFor (const juce::String& name, int number) const
+    {
+        if (number <= 1)
+            return fileFor (name);
+        const auto suffix = " (" + juce::String (number) + ")";
+        return fileFor (name.substring (0, maxNameLength - suffix.length()).trimEnd() + suffix);
     }
 
     juce::ValueTree PresetManager::makePreset (const Factory& factory) const
@@ -246,27 +330,47 @@ namespace Zanders
 
     int PresetManager::installFactoryPresets() const
     {
-        // A marker in the folder records that they've been written.
+        // A marker in the folder records that they've all been written. Until
+        // then a list beside it names the ones already in, so one that couldn't
+        // be written (a full disk, say) is tried again next time, while one
+        // that was in and has been deleted since stays deleted.
         const auto marker = presetFolder.getChildFile (".factory-presets-1");
         if (marker.existsAsFile() || presetFolder.createDirectory().failed())
             return 0;
 
-        // The marker is only left once every one is there, so one that couldn't
-        // be written (a full disk, say) is tried again next time.
+        const auto progress = presetFolder.getChildFile (".factory-presets-1-installed");
+        juce::StringArray installed;
+        if (progress.existsAsFile())
+            installed.addLines (progress.loadFileAsString());
+
         int written = 0;
-        bool allThere = true;
+        bool allIn = true;
         for (const auto& factory : config.factory)
         {
-            const auto file = fileFor (factory.name);
-            if (file.existsAsFile())
+            if (installed.contains (factory.name))
                 continue;
-            if (write (makePreset (factory), file).isEmpty())
+            const auto file = fileFor (factory.name);
+            bool in = file.existsAsFile();
+            if (! in && write (makePreset (factory), file).isEmpty())
+            {
+                in = true;
                 ++written;
+            }
+            if (in)
+                installed.add (factory.name);
             else
-                allThere = false;
+                allIn = false;
         }
-        if (allThere)
+
+        if (allIn)
+        {
             marker.create();
+            progress.deleteFile();
+        }
+        else
+        {
+            progress.replaceWithText (installed.joinIntoString ("\n"));
+        }
         return written;
     }
 

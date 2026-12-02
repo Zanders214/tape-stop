@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <atomic>
 #include <utility>
 #include <vector>
 
@@ -19,7 +20,7 @@ namespace Zanders
         preset file can also be exported anywhere and imported back (which
         copies it into the folder). The current preset (the last one saved or
         loaded, whose name the plug-in saves with its state, so with the project:
-        see writeCurrentName() and readCurrentName())
+        see copyState() and replaceState())
         can be updated with the sound as it is now, or deleted. The plug-in's
         own presets are written into the folder the first time the presets are
         listed.
@@ -62,17 +63,22 @@ namespace Zanders
         /** The preset last saved or loaded, or empty. Safe from any thread. */
         juce::String getCurrentName() const;
 
-        /** Puts the current preset's name in a copy of the plug-in's state,
-            for getStateInformation() (which a host may call on any thread). */
-        void writeCurrentName (juce::ValueTree& stateCopy) const;
+        /** A copy of the plug-in's state with the current preset's name in
+            it, for getStateInformation(), which a host may call on any thread.
+            The name always goes with the parameters it was loaded with: a copy
+            that overlaps a preset loading is taken again. If it can't be (the
+            load is on this very thread, or doesn't finish), the copy names no
+            preset rather than the wrong one. */
+        juce::ValueTree copyState() const;
 
-        /** Takes the current preset's name from a state the plug-in was given
-            (setStateInformation()); none if it doesn't name one. */
-        void readCurrentName (const juce::ValueTree& state);
+        /** Sets the plug-in's state and the current preset's name (none if it
+            names none) from a saved state, for setStateInformation(). */
+        void replaceState (const juce::ValueTree& savedState);
 
         /** The name a preset typed as `typed` is saved under: made legal as a
-            file name, without leading dots (a hidden file). Empty when it
-            can't be saved: nothing is left, or it's Init, the default sound's. */
+            file name, without the leading dots and spaces that would hide the
+            file. Empty when it can't be saved: nothing is left, or it's Init,
+            the default sound's. */
         static juce::String saveableName (const juce::String& typed);
 
         /** Whether `name` is the default sound's (Init), which no preset may take. */
@@ -131,6 +137,16 @@ namespace Zanders
     private:
         juce::String notAPreset (const juce::File& file) const;
         juce::String writeAs (const juce::String& name);
+
+        /** `typed` made legal as a file name, without leading dots and spaces. */
+        static juce::String normalisedName (const juce::String& typed);
+
+        /** The file for `name`, numbered " (n)" from 2, with room kept for the
+            number (JUCE cuts a file name to 128 characters). */
+        juce::File numberedFileFor (const juce::String& name, int number) const;
+
+        /** Marks a change of the parameters and the name together (see copyState()). */
+        struct ScopedChange;
         static juce::String write (const juce::ValueTree& preset, const juce::File& file);
         static juce::ValueTree read (const juce::File& file);
         void setCurrentName (const juce::String& name);
@@ -144,6 +160,15 @@ namespace Zanders
         // isn't safe to change on the message thread meanwhile.
         juce::String                 currentName;
         mutable juce::CriticalSection nameLock;
+
+        // Loading a preset sets the parameters, then the name. Each such change
+        // counts changeGeneration up as it starts and as it ends, and holds
+        // activeChanges above 0 meanwhile, so copyState() can tell it overlapped
+        // one and take its copy again (a seqlock). No lock is held across the
+        // parameter changes, which call into the host.
+        std::atomic<juce::uint32>             changeGeneration { 0 };
+        std::atomic<int>                      activeChanges    { 0 };
+        std::atomic<juce::Thread::ThreadID>   changingThread   { nullptr };
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PresetManager)
     };
