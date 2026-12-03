@@ -26,6 +26,7 @@ PRODUCT="Tape Stop"
 SYSTEM_ITEMS=(
   "Library/Audio/Plug-Ins/VST3/$PRODUCT.vst3"
   "Library/Audio/Plug-Ins/Components/$PRODUCT.component"
+  "Library/Application Support/Avid/Audio/Plug-Ins/$PRODUCT.aaxplugin"
   "Applications/$PRODUCT.app"
 )
 # Relative to each user's home folder.
@@ -36,6 +37,7 @@ USER_ITEMS=(
 RECEIPTS=(
   com.zandersaudio.tapestop.vst3
   com.zandersaudio.tapestop.au
+  com.zandersaudio.tapestop.aax
   com.zandersaudio.tapestop.standalone
 )
 
