@@ -120,4 +120,5 @@ jobs:
           path: |
             build/TapeStop_artefacts/Release/VST3/*.vst3
             build/TapeStop_artefacts/Release/AU/*.component
+            build/TapeStop_artefacts/Release/AAX/*.aaxplugin
           if-no-files-found: warn

@@ -7,6 +7,7 @@
 #
 #   VST3       -> /Library/Audio/Plug-Ins/VST3
 #   Audio Unit -> /Library/Audio/Plug-Ins/Components
+#   AAX        -> /Library/Application Support/Avid/Audio/Plug-Ins (Pro Tools)
 #   Standalone -> /Applications
 #
 # It is a distribution installer with a "Customize" screen, so users can
@@ -49,9 +50,10 @@ OUTPUT="${OUTPUT:-$BUILD_DIR/installer/TapeStop-macOS-v${VERSION}-Installer.pkg}
 
 VST3="$REL/VST3/$PRODUCT.vst3"
 AU="$REL/AU/$PRODUCT.component"
+AAX="$REL/AAX/$PRODUCT.aaxplugin"
 APP="$REL/Standalone/$PRODUCT.app"
 
-for b in "$VST3" "$AU" "$APP"; do
+for b in "$VST3" "$AU" "$AAX" "$APP"; do
   if [[ ! -d "$b" ]]; then
     echo "error: missing build artifact: $b" >&2
     echo "       build the Release config first (see README > Building)." >&2
@@ -64,13 +66,24 @@ WORK="$BUILD_DIR/installer/work"
 COMP="$WORK/components"
 ROOTS="$WORK/roots"
 rm -rf "$WORK" "$OUTPUT"
-mkdir -p "$COMP" "$ROOTS/vst3" "$ROOTS/au" "$ROOTS/app" "$(dirname "$OUTPUT")"
+mkdir -p "$COMP" "$ROOTS/vst3" "$ROOTS/au" "$ROOTS/aax" "$ROOTS/app" "$(dirname "$OUTPUT")"
 
 # Without extended attributes: in a synced folder (iCloud Drive's ~/Documents)
 # the build's bundles carry Finder info, which pkgbuild would package as ._ files.
 ditto --norsrc --noextattr --noqtn "$VST3" "$ROOTS/vst3/$PRODUCT.vst3"
 ditto --norsrc --noextattr --noqtn "$AU"   "$ROOTS/au/$PRODUCT.component"
+ditto --norsrc --noextattr --noqtn "$AAX"  "$ROOTS/aax/$PRODUCT.aaxplugin"
 ditto --norsrc --noextattr --noqtn "$APP"  "$ROOTS/app/$PRODUCT.app"
+
+# The linker signs only the AAX's executable (JUCE's post-build step signs the
+# other bundles as a whole), so the bundle itself fails `codesign --verify`.
+# Sign it ad-hoc as a whole, unless it already carries a real signature (a
+# PACE-wrapped one, say), which re-signing would break.
+AAX_STAGED="$ROOTS/aax/$PRODUCT.aaxplugin"
+if ! codesign --verify --deep --strict "$AAX_STAGED" 2>/dev/null; then
+  codesign --force --deep --sign - "$AAX_STAGED"
+fi
+codesign --verify --deep --strict "$AAX_STAGED"
 
 # --- Force non-relocatable installs (always land in the exact folder) --------
 # pkgbuild marks bundles relocatable by default: if Installer finds another copy
@@ -87,9 +100,10 @@ mk_plist () {  # $1 = staging root, $2 = output component plist
 }
 mk_plist "$ROOTS/vst3" "$WORK/vst3.plist"
 mk_plist "$ROOTS/au"   "$WORK/au.plist"
+mk_plist "$ROOTS/aax"  "$WORK/aax.plist"
 mk_plist "$ROOTS/app"  "$WORK/app.plist"
 
-# --- Build the three component packages --------------------------------------
+# --- Build the four component packages --------------------------------------
 pkgbuild --root "$ROOTS/vst3" --component-plist "$WORK/vst3.plist" \
   --identifier "$PKG_BASE.vst3" --version "$VERSION" \
   --install-location "/Library/Audio/Plug-Ins/VST3" "$COMP/TapeStop-VST3.pkg"
@@ -97,6 +111,10 @@ pkgbuild --root "$ROOTS/vst3" --component-plist "$WORK/vst3.plist" \
 pkgbuild --root "$ROOTS/au" --component-plist "$WORK/au.plist" \
   --identifier "$PKG_BASE.au" --version "$VERSION" \
   --install-location "/Library/Audio/Plug-Ins/Components" "$COMP/TapeStop-AU.pkg"
+
+pkgbuild --root "$ROOTS/aax" --component-plist "$WORK/aax.plist" \
+  --identifier "$PKG_BASE.aax" --version "$VERSION" \
+  --install-location "/Library/Application Support/Avid/Audio/Plug-Ins" "$COMP/TapeStop-AAX.pkg"
 
 pkgbuild --root "$ROOTS/app" --component-plist "$WORK/app.plist" \
   --identifier "$PKG_BASE.standalone" --version "$VERSION" \
@@ -113,6 +131,7 @@ cat > "$WORK/distribution.xml" <<XML
     <choices-outline>
         <line choice="vst3"/>
         <line choice="au"/>
+        <line choice="aax"/>
         <line choice="standalone"/>
     </choices-outline>
     <choice id="vst3" title="VST3 Plug-In" description="Installs to /Library/Audio/Plug-Ins/VST3">
@@ -121,11 +140,15 @@ cat > "$WORK/distribution.xml" <<XML
     <choice id="au" title="Audio Unit (AU)" description="Installs to /Library/Audio/Plug-Ins/Components">
         <pkg-ref id="$PKG_BASE.au"/>
     </choice>
+    <choice id="aax" title="AAX Plug-In (Pro Tools)" description="Installs to /Library/Application Support/Avid/Audio/Plug-Ins">
+        <pkg-ref id="$PKG_BASE.aax"/>
+    </choice>
     <choice id="standalone" title="Standalone App" description="Installs to /Applications">
         <pkg-ref id="$PKG_BASE.standalone"/>
     </choice>
     <pkg-ref id="$PKG_BASE.vst3" version="$VERSION">TapeStop-VST3.pkg</pkg-ref>
     <pkg-ref id="$PKG_BASE.au" version="$VERSION">TapeStop-AU.pkg</pkg-ref>
+    <pkg-ref id="$PKG_BASE.aax" version="$VERSION">TapeStop-AAX.pkg</pkg-ref>
     <pkg-ref id="$PKG_BASE.standalone" version="$VERSION">TapeStop-Standalone.pkg</pkg-ref>
 </installer-gui-script>
 XML

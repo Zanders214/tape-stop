@@ -17,6 +17,7 @@ $log = Join-Path ([IO.Path]::GetTempPath()) 'tapestop-setup.log'
 
 $appDir        = Join-Path $env:ProgramFiles 'ZandersAudio\Tape Stop'
 $vst3          = Join-Path $env:CommonProgramFiles 'VST3\Tape Stop.vst3'
+$aax           = Join-Path $env:CommonProgramFiles 'Avid\Audio\Plug-Ins\Tape Stop.aaxplugin'
 $startMenu     = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Tape Stop'
 $uninstallLink = Join-Path $startMenu 'Uninstall Tape Stop.lnk'
 $uninstallKey  = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{D17B9F9E-3566-4C34-9F97-23D3ECAE83F8}_is1'
@@ -24,6 +25,7 @@ $uninstallKey  = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{D17
 # Each part a choice of components installs, and a file that shows it's there.
 $parts = @(
     @{ Component = 'vst3';       Path = Join-Path $vst3 'Contents\x86_64-win\Tape Stop.vst3' }
+    @{ Component = 'aax';        Path = Join-Path $aax 'Contents\x64\Tape Stop.aaxplugin' }
     @{ Component = 'standalone'; Path = Join-Path $appDir 'Tape Stop.exe' }
     @{ Component = 'standalone'; Path = Join-Path $startMenu 'Tape Stop.lnk' }
 )
@@ -65,7 +67,7 @@ function Assert-Installed ([string[]] $Components) {
 
 function Assert-Gone {
     Assert-Installed @()
-    foreach ($folder in @($vst3, $appDir, $startMenu)) {
+    foreach ($folder in @($vst3, $aax, $appDir, $startMenu)) {
         if (Test-Path $folder) { throw "$folder is left behind after uninstalling" }
     }
     if (Test-Path $uninstallKey) { throw 'Its Settings > Apps entry is left behind after uninstalling' }
@@ -76,7 +78,7 @@ if ((Test-Path $uninstallKey) -or (Test-Path $appDir)) { throw 'Tape Stop is alr
 
 Write-Host 'Everything (the default):'
 Install-Plugin
-Assert-Installed @('vst3', 'standalone')
+Assert-Installed @('vst3', 'aax', 'standalone')
 $entry = Get-ItemProperty $uninstallKey
 if ($entry.DisplayName -ne 'Tape Stop' -or -not $entry.DisplayVersion) {
     throw "The Settings > Apps entry is '$($entry.DisplayName)' $($entry.DisplayVersion)"

@@ -11,6 +11,17 @@ namespace
         supply reel, nearly full, [1] the take-up reel, part-way. */
     constexpr std::array<float, 2> packFill { 0.86f, 0.58f };
 
+    /** Pro Tools won't make a plug-in window narrower than its own header (about
+        453 pt), so a narrower editor sits between grey bands. As an AAX the
+        editor therefore opens, and stays, at least this wide; everywhere else
+        the design size is the least it goes. */
+    constexpr float proToolsLeastWidth = 456.0f;
+
+    float leastScale (juce::AudioProcessor::WrapperType wrapper, float designWidth)
+    {
+        return wrapper == juce::AudioProcessor::wrapperType_AAX ? proToolsLeastWidth / designWidth : 1.0f;
+    }
+
     /** Speed the tape would have at normalised wind-down position u, for the
         given curve: speedShape(u) = (1 - u) ^ (1 + curve * 4). */
     float speedShape (float u, float curve)
@@ -162,12 +173,15 @@ TapeStopAudioProcessorEditor::TapeStopAudioProcessorEditor (TapeStopAudioProcess
     curveAttachment     = std::make_unique<APVTS::SliderAttachment> (processorRef.getApvts(), "curve",      curveSlider);
 
     setResizable (true, false);
-    setResizeLimits ((int) designWidth, (int) designHeight,
+    const float least = leastScale (p.wrapperType, designWidth);
+    const int leastWidth  = juce::roundToInt (designWidth  * least);
+    const int leastHeight = juce::roundToInt (designHeight * least);
+    setResizeLimits (leastWidth, leastHeight,
                      (int) (designWidth * 2.0f), (int) (designHeight * 2.0f));
     if (auto* c = getConstrainer())
         c->setFixedAspectRatio ((double) designWidth / (double) designHeight);
 
-    setSize ((int) designWidth, (int) designHeight);
+    setSize (leastWidth, leastHeight);
 
     lastTickMs = juce::Time::getMillisecondCounterHiRes();
     startTimerHz (60);

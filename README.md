@@ -1,11 +1,12 @@
 # Tape Stop
 
-A **tape stop effect** audio plugin (VST3 / AU) built with [JUCE](https://juce.com).
+A **tape stop effect** audio plugin (VST3 / AU / AAX) built with [JUCE](https://juce.com).
 
 When you engage the **Stop** toggle, the audio winds down in speed and pitch to
 silence — like powering off a tape machine or a turntable. Release it and the
 tape spins back up to full speed. It's a classic transition / build effect for
-electronic and hip-hop production, and works in Ableton Live or any VST3/AU host.
+electronic and hip-hop production, and works in Ableton Live or any VST3/AU host, and in Pro Tools
+(AAX; see [Pro Tools](#pro-tools)).
 
 The user manual is [`docs/manual/index.html`](docs/manual/index.html): open it
 in a browser. It covers installing, every control with its range and default,
@@ -96,8 +97,9 @@ cmake --build build --config Release
 
 Build products land under `build/TapeStop_artefacts/Release/`:
 
-- **Windows:** `VST3/Tape Stop.vst3`
-- **macOS:** `VST3/Tape Stop.vst3` and `AU/Tape Stop.component`
+- **Windows:** `VST3/Tape Stop.vst3` and `AAX/Tape Stop.aaxplugin`
+- **macOS:** `VST3/Tape Stop.vst3`, `AU/Tape Stop.component` and `AAX/Tape Stop.aaxplugin`
+- **Linux:** `VST3/Tape Stop.vst3` (Avid has no AAX for Linux)
 - A **Standalone** app is also built for quick testing without a host.
 
 ### Offline / locked-down builds
@@ -124,7 +126,8 @@ Xcode 26) and the binaries refuse to load on anything older.
 After a Release build, package the plug-ins into a double-clickable installer
 that drops each format in its standard system folder automatically — VST3 into
 `/Library/Audio/Plug-Ins/VST3`, the Audio Unit into
-`/Library/Audio/Plug-Ins/Components`, and the Standalone app into
+`/Library/Audio/Plug-Ins/Components`, the AAX into
+`/Library/Application Support/Avid/Audio/Plug-Ins`, and the Standalone app into
 `/Applications`:
 
 ```sh
@@ -156,7 +159,7 @@ packaging/build_uninstaller.sh
 ```
 
 It lands at `build/installer/TapeStop-macOS-v<version>-Uninstaller.pkg` (signed the
-same way, with `SIGN_IDENTITY`). It removes the VST3, AU and app, any copies of the
+same way, with `SIGN_IDENTITY`). It removes the VST3, AU, AAX and app, any copies of the
 plug-ins in a user's own `~/Library/Audio/Plug-Ins`, and the installer's receipts,
 keeping settings and presets. `sudo packaging/uninstall.sh` does the same without
 the package. Attach it to a release next to the installer.
@@ -166,8 +169,9 @@ the package. Attach it to a release next to the installer.
 On Windows, with [Inno Setup](https://jrsoftware.org/isinfo.php) 6.3 or later
 installed, `packaging/windows/build-installer.ps1` builds
 `dist/TapeStop-Windows-v<version>-Setup.exe` after a Release build. It installs
-the VST3 in `C:\Program Files\Common Files\VST3` and the standalone app in
-`C:\Program Files\ZandersAudio\Tape Stop`, either one optional. Settings → Apps,
+the VST3 in `C:\Program Files\Common Files\VST3`, the AAX in
+`C:\Program Files\Common Files\Avid\Audio\Plug-Ins` and the standalone app in
+`C:\Program Files\ZandersAudio\Tape Stop`, each one optional. Settings → Apps,
 or **Uninstall Tape Stop** in the Start menu, removes them. The Build workflow builds
 and tests it (see [CI](#ci)); attach its `TapeStop-Windows-Installer` artifact to a
 release.
@@ -183,6 +187,18 @@ sudo apt install libasound2-dev libfreetype-dev libfontconfig1-dev \
 (webkit and curl are intentionally disabled in `CMakeLists.txt`, so those
 packages are not needed.)
 
+## Pro Tools
+
+The AAX is built on macOS and Windows with the AAX SDK that JUCE includes, and the
+installers put it in Pro Tools' plug-in folder. It isn't signed with PACE's
+`wraptool` yet, so it loads in **Pro Tools Developer** only. The retail Pro Tools
+skips unsigned plug-ins; signing needs a PACE developer account and Avid's AAX
+approval (Pre-Drop's [release workflow](https://github.com/ZandersAudio/pre-drop/blob/main/.github/workflows/release.yml)
+shows the steps).
+
+In Pro Tools, Tape Stop is under **Modulation** in an insert's plug-in menu, as a
+real-time insert (not AudioSuite).
+
 ## Installing in Ableton (Windows)
 
 1. Run `TapeStop-Windows-v<version>-Setup.exe`, or copy `Tape Stop.vst3` into your
@@ -197,7 +213,8 @@ packages are not needed.)
 and preset tests (`ctest`), validates the plugin with **pluginval**, and uploads
 the binary as a downloadable artifact. It also builds the Windows installer and
 tries it out (a silent install with every part where hosts and Windows look for it,
-a clean uninstall, then the VST3 alone), uploading it as `TapeStop-Windows-Installer`. To build a PR on Windows before it merges,
+a clean uninstall, then the VST3 alone), uploading it as `TapeStop-Windows-Installer`. The AAX is built and installed
+there too, but nothing loads it: pluginval doesn't test AAX. To build a PR on Windows before it merges,
 start it by hand from the Actions tab (Build > Run workflow).
 
 The test and performance workflows still run on every pull request as well as on
