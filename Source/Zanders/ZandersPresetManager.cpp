@@ -12,6 +12,27 @@ namespace Zanders
         constexpr int formatVersion = 1;
         constexpr int maxNameLength = 128;          // what juce::File::createLegalFileName cuts a name to
         constexpr int mostNumberedCopies = 10000;   // an import gives up looking for a free name after this
+
+        /** The factory presets a folder from before the .factory-presets
+            record had been offered, from what that version left there. Older
+            versions marked a folder once every factory preset was in
+            (.factory-presets-1), and until then listed the ones that were.
+            Both are left as they are, for a downgrade to read. */
+        juce::StringArray legacyOffered (const juce::File& folder, const PresetManager::Config& config)
+        {
+            juce::StringArray offered;
+            if (folder.getChildFile (".factory-presets-1").existsAsFile())
+            {
+                for (const auto& factory : config.factory)
+                    if (config.legacyFactory.isEmpty() || config.legacyFactory.contains (factory.name))
+                        offered.add (factory.name);
+            }
+            else if (const auto progress = folder.getChildFile (".factory-presets-1-installed"); progress.existsAsFile())
+            {
+                offered.addLines (progress.loadFileAsString());
+            }
+            return offered;
+        }
     }
 
     struct PresetManager::ScopedChange
@@ -334,24 +355,29 @@ namespace Zanders
 
     int PresetManager::installFactoryPresets() const
     {
-        // A marker in the folder records that they've all been written. Until
-        // then a list beside it names the ones already in, so one that couldn't
-        // be written (a full disk, say) is tried again next time, while one
-        // that was in and has been deleted since stays deleted.
-        const auto marker = presetFolder.getChildFile (".factory-presets-1");
-        if (marker.existsAsFile() || presetFolder.createDirectory().failed())
+        // The record lists, one per line, every factory preset offered so
+        // far: written into the folder, or found there already under its
+        // name. One not listed is offered now, so a preset added in a later
+        // version still reaches a folder set up by an earlier one, while one
+        // the user deleted stays deleted. One that couldn't be written (a
+        // full disk, say) isn't listed, so it's tried again next time.
+        if (presetFolder.createDirectory().failed())
             return 0;
 
-        const auto progress = presetFolder.getChildFile (".factory-presets-1-installed");
-        juce::StringArray installed;
-        if (progress.existsAsFile())
-            installed.addLines (progress.loadFileAsString());
+        const auto record = presetFolder.getChildFile (".factory-presets");
+        const bool recorded = record.existsAsFile();
+        juce::StringArray offered;
+        if (recorded)
+            offered.addLines (record.loadFileAsString());
+        else
+            offered = legacyOffered (presetFolder, config);
+        offered.removeEmptyStrings();
 
         int written = 0;
-        bool allIn = true;
+        bool changed = ! recorded;
         for (const auto& factory : config.factory)
         {
-            if (installed.contains (factory.name))
+            if (offered.contains (factory.name))
                 continue;
             const auto file = fileFor (factory.name);
             bool in = file.existsAsFile();
@@ -361,20 +387,14 @@ namespace Zanders
                 ++written;
             }
             if (in)
-                installed.add (factory.name);
-            else
-                allIn = false;
+            {
+                offered.add (factory.name);
+                changed = true;
+            }
         }
 
-        if (allIn)
-        {
-            marker.create();
-            progress.deleteFile();
-        }
-        else
-        {
-            progress.replaceWithText (installed.joinIntoString ("\n"));
-        }
+        if (changed)
+            record.replaceWithText (offered.joinIntoString ("\n"));
         return written;
     }
 
