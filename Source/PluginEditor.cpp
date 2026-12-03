@@ -182,6 +182,9 @@ TapeStopAudioProcessorEditor::TapeStopAudioProcessorEditor (TapeStopAudioProcess
     stopNoteAttachment  = std::make_unique<APVTS::SliderAttachment> (processorRef.getApvts(), "stopNote",   stopNoteSlider);
     startNoteAttachment = std::make_unique<APVTS::SliderAttachment> (processorRef.getApvts(), "startNote",  startNoteSlider);
     showSyncedFaders (syncToggle.getToggleState());
+    // A click swaps the faders at once; a change from a preset or the host
+    // is picked up by the timer.
+    syncToggle.onClick = [this] { showSyncedFaders (syncToggle.getToggleState()); };
     curveAttachment     = std::make_unique<APVTS::SliderAttachment> (processorRef.getApvts(), "curve",      curveSlider);
 
     setResizable (true, false);
@@ -235,6 +238,9 @@ void TapeStopAudioProcessorEditor::timerCallback()
     // Sync may have changed from the key, a preset or the host's automation.
     if (syncToggle.getToggleState() != synced)
         showSyncedFaders (syncToggle.getToggleState());
+    // A click swaps the faders at once; a change from a preset or the host
+    // is picked up by the timer.
+    syncToggle.onClick = [this] { showSyncedFaders (syncToggle.getToggleState()); };
 
     const float speed = juce::jlimit (0.0f, 1.0f, processorRef.getSpeed());
     // The tape moves at one speed, so each reel turns at a rate inversely

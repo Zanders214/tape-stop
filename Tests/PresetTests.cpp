@@ -67,6 +67,16 @@ void pump()
     juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
 }
 
+/** Pumps the message loop until `done` is true (say, after the editor's
+    timer has run) or half a second has passed. */
+template <typename Condition>
+bool pumpUntil (Condition done)
+{
+    for (int i = 0; i < 25 && ! done(); ++i)
+        pump();
+    return done();
+}
+
 //==============================================================================
 void testFactoryPresets (TapeStopAudioProcessor& p)
 {
@@ -99,9 +109,9 @@ void testFactoryPresets (TapeStopAudioProcessor& p)
     presets.fileFor (factory.front().name).deleteFile();
     check (presets.installFactoryPresets() == 0 && ! presets.fileFor (factory.front().name).existsAsFile(),
            "and one that was deleted stays deleted");
-    presets.getFolder().getChildFile (".factory-presets-1").deleteFile();
+    presets.getFolder().getChildFile (".factory-presets").deleteFile();
     presets.installFactoryPresets();
-    check (presets.fileFor (factory.front().name).existsAsFile(), "(the marker in the folder is what records it)");
+    check (presets.fileFor (factory.front().name).existsAsFile(), "(the record in the folder is what remembers it)");
 
     // Each one loads, setting what it lists and defaulting the rest.
     for (const auto& f : factory)
@@ -292,6 +302,57 @@ void testStateWhileLoading (TapeStopAudioProcessor& p)
 
     presets.remove ("Low Curve");
     presets.remove ("High Curve");
+}
+
+// A folder set up by an earlier version gets the factory presets added since,
+// and still not the ones the user deleted.
+void testFactoryUpgrade (const juce::File& root)
+{
+    std::printf ("Factory presets added in a later version:\n");
+    TapeStopAudioProcessor p;
+    auto& presets = p.getPresets();
+    const auto& config = presets.getConfig();
+
+    bool legacyKnown = ! config.legacyFactory.isEmpty();
+    for (const auto& name : config.legacyFactory)
+        legacyKnown = legacyKnown && presets.isFactory (name);
+    check (legacyKnown && config.legacyFactory.size() == 6 && ! config.legacyFactory.contains ("Beat Stop"),
+           "the six from before tempo sync are named as the first set");
+
+    // As a version before tempo sync left it: its six presets, one since
+    // deleted, and the marker saying they were all written.
+    presets.setFolder (root.getChildFile ("Upgrade"));
+    presets.getFolder().createDirectory();
+    for (const auto& name : config.legacyFactory)
+        if (name != "Vinyl Brake")
+            presets.fileFor (name).replaceWithText ("<TAPESTOP_PRESET version=\"1\"/>");
+    presets.getFolder().getChildFile (".factory-presets-1").create();
+
+    check (presets.installFactoryPresets() == 2 && presets.fileFor ("Beat Stop").existsAsFile() && presets.fileFor ("Bar Drop").existsAsFile(),
+           "an upgrade adds the two new presets");
+    check (! presets.fileFor ("Vinyl Brake").existsAsFile(), "  and the one the user deleted stays deleted");
+    check (presets.fileFor ("Tape Halt").loadFileAsString() == "<TAPESTOP_PRESET version=\"1\"/>", "  leaving the ones there as they are");
+    presets.fileFor ("Bar Drop").deleteFile();
+    check (presets.installFactoryPresets() == 0 && ! presets.fileFor ("Bar Drop").existsAsFile(), "  once: a new one deleted stays deleted too");
+
+    // One that stopped part-way (a full disk): it had written three, one since deleted.
+    presets.setFolder (root.getChildFile ("UpgradePartway"));
+    presets.getFolder().createDirectory();
+    presets.fileFor ("Tape Halt").replaceWithText ("<TAPESTOP_PRESET version=\"1\"/>");
+    presets.fileFor ("Power Down").replaceWithText ("<TAPESTOP_PRESET version=\"1\"/>");
+    presets.getFolder().getChildFile (".factory-presets-1-installed").replaceWithText ("Tape Halt\nPower Down\nStutter Stop");
+    check (presets.installFactoryPresets() == (int) config.factory.size() - 3 && ! presets.fileFor ("Stutter Stop").existsAsFile()
+             && presets.fileFor ("Vinyl Brake").existsAsFile() && presets.fileFor ("Beat Stop").existsAsFile(),
+           "an upgrade part-way through the old install writes the rest, not the one deleted");
+
+    // And from here on: a preset added in some later version still arrives.
+    auto later = TapeStopAudioProcessor::presetConfig();
+    later.factory.push_back ({ "Added Later", { { "curve", 0.25f } } });
+    Zanders::PresetManager laterPresets (p.getApvts(), later);
+    laterPresets.setFolder (presets.getFolder());
+    check (laterPresets.installFactoryPresets() == 1 && laterPresets.fileFor ("Added Later").existsAsFile()
+             && ! laterPresets.fileFor ("Stutter Stop").existsAsFile(),
+           "a preset added in any later version reaches a folder set up before it");
 }
 
 void testFactoryRetry (const juce::File& root)
@@ -563,15 +624,13 @@ void testSyncKeys (TapeStopAudioProcessor& p)
         }
 
     setParam (p, "sync", 0.0f);   // as the host's automation would
-    pump();
-    pump();
-    check (! keys->getToggleState() && notesShowing() == std::pair { 3, 0 }, "Sync turned off by the host brings the ms faders back");
+    check (pumpUntil ([&] { return ! keys->getToggleState() && notesShowing() == std::pair { 3, 0 }; }),
+           "Sync turned off by the host brings the ms faders back");
 
     for (int width : { 360, 720 })
     {
         setParam (p, "sync", 1.0f);
-        pump();
-        pump();
+        pumpUntil ([&] { return notesShowing() == std::pair { 1, 2 }; });
         editor->setSize (width, width * 3 / 2);
         const auto image = editor->createComponentSnapshot (editor->getLocalBounds());
         check (image.getPixelAt (width / 2, width * 5 / 4).getAlpha() > 0, "the face with Sync on paints at " + std::to_string (width) + " px");
@@ -764,6 +823,7 @@ int main()
     }
     testTempoSync (root.getChildFile ("SyncPresets"));
     testFactoryRetry (root);
+    testFactoryUpgrade (root);
     testProToolsEditorSize (root.getChildFile ("SizePresets"));
 
     root.deleteRecursively();

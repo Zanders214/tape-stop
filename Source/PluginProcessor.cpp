@@ -187,6 +187,10 @@ Zanders::PresetManager::Config TapeStopAudioProcessor::presetConfig()
         // Pressed on a downbeat, it winds down across the bar, lands on the next one and snaps back in.
         { "Bar Drop",       { { ParamID::sync, synced }, { ParamID::stopNote, note ("1 Bar") }, { ParamID::curve, 0.7f },  { ParamID::returnMode, snap } } },
     };
+
+    // The six that versions before tempo sync installed: a folder they set up
+    // has had these, and is given only the ones added since.
+    config.legacyFactory = { "Vinyl Brake", "Tape Halt", "Power Down", "Long Wind-Down", "Stutter Stop", "Lazy Restart" };
     return config;
 }
 

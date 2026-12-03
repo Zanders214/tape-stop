@@ -592,7 +592,7 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
             </tbody>
           </table>
         </div>
-        <p class="muted">Settings read Stop · Start · Curve · Return. Power Down and Bar Drop snap back, so their Start time isn't used. Beat Stop and Bar Drop are synced to your song's tempo. If you used Tape Stop before they were added, they won't appear on their own: see <a href="#troubleshooting">I want the factory presets back</a>.</p>
+        <p class="muted">Settings read Stop · Start · Curve · Return. Power Down and Bar Drop snap back, so their Start time isn't used. Beat Stop and Bar Drop are synced to your song's tempo. If you used Tape Stop before they were added, they're added the first time you open the panel after updating, and any you'd deleted stay deleted.</p>
       </section>
 
       <!-- 07 Appearance -->
@@ -627,7 +627,7 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
               <tr><td><strong>The music comes back late</strong></td><td>Return is set to Spin up, which plays the held sound until it catches up. Switch to Snap, or shorten Start.</td></tr>
               <tr><td><strong>The stop is too fast or too slow</strong></td><td>Set the Stop fader, or press <span class="key">Sync</span> to set it in beats. The longest stop is 5 seconds.</td></tr>
               <tr><td><strong>Loading a preset didn't stop the tape</strong></td><td>That's by design: a preset never changes the Stop switch, so it can't stop or restart your music.</td></tr>
-              <tr><td><strong>I want the factory presets back</strong></td><td>Click FOLDER in the presets panel and delete the hidden <code>.factory-presets-1</code> file there. The factory presets you don't have come back the next time you open the panel (the ones you have are left as they are).</td></tr>
+              <tr><td><strong>I want the factory presets back</strong></td><td>Click FOLDER in the presets panel and delete the hidden <code>.factory-presets</code> file there (and <code>.factory-presets-1</code>, if there is one). The factory presets you don't have come back the next time you open the panel (the ones you have are left as they are).</td></tr>
             </tbody>
           </table>
         </div>

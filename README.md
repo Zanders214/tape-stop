@@ -85,7 +85,10 @@ are `.tapestop` files in `~/Library/Audio/Presets/Zanders/TapeStop` on macOS
 saved with the DAW project. **Init** returns every setting to its default.
 
 Tape Stop comes with eight factory presets, written into the folder the first time
-the presets are opened (one you delete stays deleted):
+the presets are opened. Each is offered once: one you delete stays deleted, and one
+added in a later version (Beat Stop and Bar Drop, for anyone who had Tape Stop
+before tempo sync) arrives the first time the new version opens its presets. A
+hidden `.factory-presets` file in the folder lists the ones offered.
 
 | Preset | Stop | Start | Curve | Return | For |
 |---|---|---|---|---|---|

@@ -45,6 +45,11 @@ namespace Zanders
             juce::Identifier     presetTag;       // the files' root element
             juce::StringArray    leftOut;         // parameter IDs a preset doesn't hold
             std::vector<Factory> factory;
+
+            /** The factory presets a folder set up by an older version (one
+                with the .factory-presets-1 marker) has already been offered:
+                the plug-in's first set. Empty means all of `factory`. */
+            juce::StringArray    legacyFactory;
         };
 
         PresetManager (juce::AudioProcessorValueTreeState& state, Config config);
@@ -129,13 +134,20 @@ namespace Zanders
         /** A factory preset as a preset. */
         juce::ValueTree makePreset (const Factory& factory) const;
 
-        /** Writes the factory presets into the folder, once: after that, one
-            that was deleted stays deleted, and a preset of the same name is
-            never replaced. Returns how many were written. */
+        /** Writes into the folder each factory preset it hasn't been offered
+            yet, so one added in a later version still arrives. Each is offered
+            once: after that, one that was deleted stays deleted, and a preset
+            of the same name is never replaced. A hidden .factory-presets file
+            in the folder lists the ones offered. Returns how many were written. */
         int installFactoryPresets() const;
 
     private:
         juce::String notAPreset (const juce::File& file) const;
+
+        /** The factory presets a folder from before the .factory-presets
+            record had been offered, from what that version left there. */
+        juce::StringArray legacyOffered() const;
+
         juce::String writeAs (const juce::String& name);
 
         /** `typed` made legal as a file name, without leading dots and spaces. */
