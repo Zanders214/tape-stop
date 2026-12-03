@@ -482,14 +482,32 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
             <thead><tr><th scope="col">Control</th><th scope="col">Range (default)</th><th scope="col">What it does</th></tr></thead>
             <tbody>
               <tr><td class="name">Stop key</td><td class="range">on / off (off)</td><td>The big key under the lights. Press it and the tape winds down; it stays in, its lamp lit and its legend reading <span class="win">Stopping</span>. Press it again and the tape comes back.</td></tr>
-              <tr><td class="name">Stop</td><td class="range">1 ms – 5 s (500 ms)</td><td>How long the wind-down takes, from full speed to silence.</td></tr>
-              <tr><td class="name">Start</td><td class="range">1 ms – 5 s (300 ms)</td><td>How long <span class="key">Spin up</span> takes to get back to full speed. <span class="key">Snap</span> doesn't use it.</td></tr>
+              <tr><td class="name">Stop</td><td class="range">1 ms – 5 s (500 ms)<br>Synced: 1/32 – 2 bars (1/4)</td><td>How long the wind-down takes, from full speed to silence. With <span class="key">Sync</span> on, a note value at your song's tempo.</td></tr>
+              <tr><td class="name">Start</td><td class="range">1 ms – 5 s (300 ms)<br>Synced: 1/32 – 2 bars (1/8)</td><td>How long <span class="key">Spin up</span> takes to get back to full speed. <span class="key">Snap</span> doesn't use it. With <span class="key">Sync</span> on, a note value at your song's tempo.</td></tr>
               <tr><td class="name">Curve</td><td class="range">0–1 (0.50)</td><td>The shape of the wind-down. At 0 the tape slows evenly. Higher values drop the speed fast at first, then linger near the bottom, like a heavy reel coasting to a halt. The spin-up follows the same curve back.</td></tr>
               <tr><td class="name">Return</td><td class="range">Spin up / Snap (Snap)</td><td>How the music comes back when you release Stop. See <a href="#return">Coming back</a>.</td></tr>
+              <tr><td class="name">Time</td><td class="range">MS / Sync (MS)</td><td>The two keys beside <span class="lg">Time</span>, above the faders. <span class="key">MS</span> sets Stop and Start in milliseconds. <span class="key">Sync</span> sets them in note values at your song's tempo, so a stop lands on the beat whatever the tempo. See <a href="#sync">Stopping in time</a>.</td></tr>
             </tbody>
           </table>
         </div>
-        <p>The three faders sit at the bottom of the panel, each with its value above it. In your DAW's automation lists the parameters are called <strong>Stop</strong>, <strong>Stop Time</strong>, <strong>Start Time</strong>, <strong>Curve</strong> and <strong>Return</strong>, and every one of them can be automated.</p>
+        <p>The three faders sit at the bottom of the panel, each with its value above it. In your DAW's automation lists the parameters are called <strong>Stop</strong>, <strong>Stop Time</strong>, <strong>Start Time</strong>, <strong>Curve</strong>, <strong>Return</strong>, <strong>Sync</strong>, <strong>Stop Note</strong> and <strong>Start Note</strong>, and every one of them can be automated. Stop Time and Start Time are used while Sync is off, Stop Note and Start Note while it's on.</p>
+
+        <h3 id="sync">Stopping in time</h3>
+        <p>Press <span class="key">Sync</span> and the Stop and Start faders step through note values instead of milliseconds, reading <span class="win">1/4</span>, <span class="win">1 Bar</span> and so on. Tape Stop follows your DAW's tempo, so a one-beat stop takes one beat at 90 bpm or at 170, and a preset keeps its feel when you change the song's tempo. Change the tempo during a stop and the rest of it follows the new tempo.</p>
+        <div class="table-wrap">
+          <table class="spec">
+            <thead><tr><th scope="col">Value</th><th scope="col">Length</th><th scope="col">At 120 bpm</th></tr></thead>
+            <tbody>
+              <tr><td class="name">1/32 · 1/16 · 1/8 · 1/4 · 1/2</td><td>An eighth of a beat up to two beats (1/4 is one beat)</td><td class="range">62.5 ms · 125 ms · 250 ms · 500 ms · 1 s</td></tr>
+              <tr><td class="name">1/16D · 1/8D · 1/4D · 1/2D</td><td>Dotted: half as long again</td><td class="range">187.5 ms · 375 ms · 750 ms · 1.5 s</td></tr>
+              <tr><td class="name">1/16T · 1/8T · 1/4T · 1/2T</td><td>Triplet: two thirds as long (three in the time of two)</td><td class="range">83 ms · 167 ms · 333 ms · 667 ms</td></tr>
+              <tr><td class="name">1 Bar · 2 Bars</td><td>As long as your time signature makes a bar: four beats in 4/4, three in 3/4 or 6/8</td><td class="range">2 s · 4 s (in 4/4)</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>The <span class="lg">BRK</span> and <span class="lg">RET</span> lights show what the note values come to in milliseconds at the current tempo. If your DAW doesn't report a tempo, Tape Stop counts 120 bpm in 4/4.</p>
+        <div class="note"><span class="led red"></span><p>A stop or start is never longer than 5 seconds, synced or not: that's as much sound as Tape Stop holds. Two bars fit at 96 bpm and up in 4/4, one bar at 48 bpm and up. Below that, a synced time stops at 5 seconds, and BRK or RET reads <span class="win">5.00 s</span>.</p></div>
+        <p>Switching Sync off brings back the millisecond times you had, and switching it on again the note values. Presets and projects made before Sync open with it off and sound as they did.</p>
       </section>
 
       <!-- 04 Reading the panel -->
@@ -554,11 +572,11 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
           <li><strong>EXPORT</strong> writes a preset anywhere, to share it. <strong>IMPORT</strong> loads a preset file and keeps a copy in your presets folder.</li>
           <li><strong>FOLDER</strong> opens the presets folder.</li>
         </ul>
-        <p>A preset is the sound: Stop time, Start time, Curve and Return. It leaves the Stop switch alone, so loading a preset never stops or starts the tape. The preset in use is saved with your project.</p>
+        <p>A preset is the sound: Stop time, Start time, Curve, Return, and whether Sync is on with its two note values. It leaves the Stop switch alone, so loading a preset never stops or starts the tape. The preset in use is saved with your project.</p>
         <p>Presets are <code>.tapestop</code> files in <code>~/Library/Audio/Presets/Zanders/TapeStop</code> on a Mac and <code>%APPDATA%\Zanders\TapeStop\Presets</code> on Windows.</p>
 
         <h3>Factory presets</h3>
-        <p>Six presets are added the first time you open the panel or use the arrows. Delete any you don't want; they won't come back.</p>
+        <p>Eight presets are added the first time you open the panel or use the arrows. Delete any you don't want; they won't come back.</p>
         <div class="table-wrap">
           <table class="spec">
             <thead><tr><th scope="col">Preset</th><th scope="col">Settings</th><th scope="col">Sound</th></tr></thead>
@@ -569,10 +587,12 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
               <tr><td class="name">Long Wind-Down</td><td class="range">4 s · 2 s · 0.30 · Spin up</td><td>A slow, steady slide to a stop over a bar or two, for breakdowns.</td></tr>
               <tr><td class="name">Stutter Stop</td><td class="range">60 ms · 40 ms · 0.00 · Snap</td><td>An almost instant stop, for choppy, glitchy edits.</td></tr>
               <tr><td class="name">Lazy Restart</td><td class="range">350 ms · 1.5 s · 0.60 · Spin up</td><td>A quick stop and a slow, lazy climb back up to speed.</td></tr>
+              <tr><td class="name">Beat Stop</td><td class="range">1/4 · 1/8 · 0.45 · Spin up · Sync</td><td>A beat to stop and half a beat to spin back up, in time at any tempo.</td></tr>
+              <tr><td class="name">Bar Drop</td><td class="range">1 Bar · — · 0.70 · Snap · Sync</td><td>Press Stop on a downbeat: the tape winds down across the bar and dies on the next one. Release for the drop.</td></tr>
             </tbody>
           </table>
         </div>
-        <p class="muted">Settings read Stop · Start · Curve · Return. Power Down snaps back, so its Start time isn't used.</p>
+        <p class="muted">Settings read Stop · Start · Curve · Return. Power Down and Bar Drop snap back, so their Start time isn't used. Beat Stop and Bar Drop are synced to your song's tempo. If you used Tape Stop before they were added, they won't appear on their own: see <a href="#troubleshooting">I want the factory presets back</a>.</p>
       </section>
 
       <!-- 07 Appearance -->
@@ -591,7 +611,7 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
         <div class="groove"></div>
         <h3 style="margin-top:0">Tips</h3>
         <ul>
-          <li>Time the stop so the tape dies just before the drop, and release Stop on the downbeat with <span class="lg">Snap</span>: the drop lands on time, out of silence.</li>
+          <li>Time the stop so the tape dies just before the drop, and release Stop on the downbeat with <span class="lg">Snap</span>: the drop lands on time, out of silence. With <span class="key">Sync</span> on and Stop at 1 Bar, start the stop on the bar before the drop.</li>
           <li>Put Tape Stop on a group instead of the master to stop only some of the music, for example everything but the drums.</li>
           <li>A long <span class="lg">Stop</span> with a high <span class="lg">Curve</span> is a dramatic power-down: the pitch dives, then hangs low. A low Curve gives an even, record-like brake.</li>
           <li>Very short Stop times, under 100 ms, turn the effect into a stutter or a glitchy cut. Try it on a fast run of Stop automation.</li>
@@ -605,9 +625,9 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
               <tr><td><strong>Tape Stop doesn't appear in my DAW</strong></td><td>Restart the DAW or run its plug-in scan again. Check that the plug-in is in its folder under Installing.</td></tr>
               <tr><td><strong>Nothing happens</strong></td><td>The tape only stops while Stop is on. Check that your automation is on the <strong>Stop</strong> parameter and that it's playing back: if you clicked the STOP key by hand, your DAW may have switched that automation off until you re-enable it.</td></tr>
               <tr><td><strong>The music comes back late</strong></td><td>Return is set to Spin up, which plays the held sound until it catches up. Switch to Snap, or shorten Start.</td></tr>
-              <tr><td><strong>The stop is too fast or too slow</strong></td><td>Set the Stop fader. The longest stop is 5 seconds.</td></tr>
+              <tr><td><strong>The stop is too fast or too slow</strong></td><td>Set the Stop fader, or press <span class="key">Sync</span> to set it in beats. The longest stop is 5 seconds.</td></tr>
               <tr><td><strong>Loading a preset didn't stop the tape</strong></td><td>That's by design: a preset never changes the Stop switch, so it can't stop or restart your music.</td></tr>
-              <tr><td><strong>I want the factory presets back</strong></td><td>Click FOLDER in the presets panel and delete the hidden <code>.factory-presets-1</code> file there. The six presets come back the next time you open the panel.</td></tr>
+              <tr><td><strong>I want the factory presets back</strong></td><td>Click FOLDER in the presets panel and delete the hidden <code>.factory-presets-1</code> file there. The factory presets you don't have come back the next time you open the panel (the ones you have are left as they are).</td></tr>
             </tbody>
           </table>
         </div>

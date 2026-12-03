@@ -8,6 +8,9 @@ namespace ParamID
     static constexpr const char* startTime  = "startTime";
     static constexpr const char* curve      = "curve";
     static constexpr const char* returnMode = "returnMode";
+    static constexpr const char* sync       = "sync";
+    static constexpr const char* stopNote   = "stopNote";
+    static constexpr const char* startNote  = "startNote";
 }
 
 TapeStopAudioProcessor::TapeStopAudioProcessor()
@@ -21,6 +24,9 @@ TapeStopAudioProcessor::TapeStopAudioProcessor()
     startTimeParam  = apvts.getRawParameterValue (ParamID::startTime);
     curveParam      = apvts.getRawParameterValue (ParamID::curve);
     returnModeParam = apvts.getRawParameterValue (ParamID::returnMode);
+    syncParam       = apvts.getRawParameterValue (ParamID::sync);
+    stopNoteParam   = apvts.getRawParameterValue (ParamID::stopNote);
+    startNoteParam  = apvts.getRawParameterValue (ParamID::startNote);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout
@@ -52,6 +58,23 @@ TapeStopAudioProcessor::createParameterLayout()
     layout.add (std::make_unique<AudioParameterChoice> (
         ParameterID { ParamID::returnMode, 1 }, "Return",
         StringArray { "Spin Up", "Snap" }, 1));
+
+    // Tempo sync, added after the others so hosts keep their indices (version 2).
+    // Off by default, so projects and presets from before it sound the same.
+    // With it on, Stop and Start are note values at the host's tempo: their
+    // own choice parameters, so the ms ones keep their settings meanwhile.
+    layout.add (std::make_unique<AudioParameterBool> (
+        ParameterID { ParamID::sync, 2 }, "Sync", false));
+
+    StringArray noteNames;
+    for (const auto& note : TempoSync::notes)
+        noteNames.add (note.name);
+
+    layout.add (std::make_unique<AudioParameterChoice> (
+        ParameterID { ParamID::stopNote, 2 }, "Stop Note", noteNames, TempoSync::defaultStopNote));
+
+    layout.add (std::make_unique<AudioParameterChoice> (
+        ParameterID { ParamID::startNote, 2 }, "Start Note", noteNames, TempoSync::defaultStartNote));
 
     return layout;
 }
@@ -86,8 +109,20 @@ void TapeStopAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     for (int ch = getTotalNumInputChannels(); ch < getTotalNumOutputChannels(); ++ch)
         buffer.clear (ch, 0, buffer.getNumSamples());
 
+    float stopMs  = stopTimeParam->load();
+    float startMs = startTimeParam->load();
+    if (syncParam->load() >= 0.5f)
+    {
+        // A tempo change mid-ramp just changes the rate from this block on.
+        const auto tempo = tempoFrom (getPlayHead());
+        stopMs  = (float) TempoSync::noteToMs (juce::roundToInt (stopNoteParam->load()),  tempo, maxStopTimeSeconds  * 1000.0);
+        startMs = (float) TempoSync::noteToMs (juce::roundToInt (startNoteParam->load()), tempo, maxStartTimeSeconds * 1000.0);
+    }
+    stopTimeMsInUse.store  (stopMs,  std::memory_order_relaxed);
+    startTimeMsInUse.store (startMs, std::memory_order_relaxed);
+
     engine.setStopEngaged (stopParam->load() >= 0.5f);
-    engine.setTimes (stopTimeParam->load(), startTimeParam->load());
+    engine.setTimes (stopMs, startMs);
     engine.setCurve (curveParam->load());
     engine.setReturnMode (returnModeParam->load() >= 0.5f
                               ? TapeStopEngine::ReturnMode::Snap
@@ -96,10 +131,31 @@ void TapeStopAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     engine.process (buffer);
 }
 
+TempoSync::Tempo TapeStopAudioProcessor::tempoFrom (juce::AudioPlayHead* host)
+{
+    TempoSync::Tempo tempo;
+    if (host == nullptr)
+        return tempo;
+
+    if (const auto position = host->getPosition())
+    {
+        if (const auto bpm = position->getBpm(); bpm.hasValue() && std::isfinite (*bpm) && *bpm > 0.0)
+            tempo.bpm = *bpm;
+        if (const auto sig = position->getTimeSignature(); sig.hasValue() && sig->numerator > 0 && sig->denominator > 0)
+        {
+            tempo.numerator   = sig->numerator;
+            tempo.denominator = sig->denominator;
+        }
+    }
+    return tempo;
+}
+
 // --- Presets -----------------------------------------------------------------
 // Each factory preset lists only what differs from the defaults (Stop Time
-// 500 ms, Start Time 300 ms, Curve 0.5, Return Snap). Return is the choice's
-// index: 0 = Spin Up, 1 = Snap.
+// 500 ms, Start Time 300 ms, Curve 0.5, Return Snap, Sync off, Stop Note 1/4,
+// Start Note 1/8), though a synced one names its notes even when they're the
+// defaults. Return is the choice's index: 0 = Spin Up, 1 = Snap; a note is its
+// index in TempoSync::notes.
 
 Zanders::PresetManager::Config TapeStopAudioProcessor::presetConfig()
 {
@@ -111,6 +167,8 @@ Zanders::PresetManager::Config TapeStopAudioProcessor::presetConfig()
 
     constexpr float spinUp = 0.0f;
     constexpr float snap   = 1.0f;
+    constexpr float synced = 1.0f;
+    auto note = [] (const char* name) { return (float) TempoSync::indexOf (name); };
     config.factory = {
         // A turntable's platter braked by hand: quick, almost straight, and it spins straight back up.
         { "Vinyl Brake",    { { ParamID::stopTime, 220.0f },  { ParamID::startTime, 160.0f },  { ParamID::curve, 0.15f }, { ParamID::returnMode, spinUp } } },
@@ -124,6 +182,10 @@ Zanders::PresetManager::Config TapeStopAudioProcessor::presetConfig()
         { "Stutter Stop",   { { ParamID::stopTime, 60.0f },   { ParamID::startTime, 40.0f },   { ParamID::curve, 0.0f },  { ParamID::returnMode, snap } } },
         // A normal stop, then the tape takes its time getting back to speed.
         { "Lazy Restart",   { { ParamID::stopTime, 350.0f },  { ParamID::startTime, 1500.0f }, { ParamID::curve, 0.6f },  { ParamID::returnMode, spinUp } } },
+        // In time at any tempo: a beat to stop, half a beat to spin back up.
+        { "Beat Stop",      { { ParamID::sync, synced }, { ParamID::stopNote, note ("1/4") },  { ParamID::startNote, note ("1/8") }, { ParamID::curve, 0.45f }, { ParamID::returnMode, spinUp } } },
+        // Pressed on a downbeat, it winds down across the bar, lands on the next one and snaps back in.
+        { "Bar Drop",       { { ParamID::sync, synced }, { ParamID::stopNote, note ("1 Bar") }, { ParamID::curve, 0.7f },  { ParamID::returnMode, snap } } },
     };
     return config;
 }

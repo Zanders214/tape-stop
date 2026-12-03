@@ -170,6 +170,11 @@ if(TAPESTOP_BUILD_TESTS)
 
     add_test(NAME TapeStopEngine COMMAND TapeStopTests)
 
+    # The tempo-sync note values and their length in ms: plain C++, no JUCE.
+    add_executable(TapeStopSyncTests Tests/TempoSyncTests.cpp)
+    target_include_directories(TapeStopSyncTests PRIVATE Source)
+    add_test(NAME TempoSync COMMAND TapeStopSyncTests)
+
     # The presets: the real processor's PresetManager in a temporary folder,
     # and the editor's preset window and panel driven headlessly. Built from the
     # same translation units as the plugin, like rt_check.

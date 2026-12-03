@@ -44,6 +44,13 @@ namespace
         return juce::String (juce::roundToInt (ms)) + " ms";
     }
 
+    /** A note-value fader's read-out: "1/4", "1/8T", "1 BAR". */
+    juce::String noteLabel (double index)
+    {
+        const auto i = juce::jlimit (0, TempoSync::numNotes - 1, juce::roundToInt (index));
+        return juce::String (TempoSync::notes[(size_t) i].name).toUpperCase();
+    }
+
     /** A signal LED's brightness for how strongly its signal is working
         (Zanders LEDStrip): 0 when off, else 0.2 + 1.6 x intensity, capped at 1. */
     float ledLevel (bool on, float intensity)
@@ -109,12 +116,12 @@ void StopButton::paintButton (juce::Graphics& g, bool shouldDrawHighlighted, boo
                            { 10.0f * s, 3.0f * s }, on, isEnabled() }, t, s);
 }
 
-void ReturnToggle::paintButton (juce::Graphics& g, bool shouldDrawHighlighted, bool)
+void KeyPair::paintButton (juce::Graphics& g, bool shouldDrawHighlighted, bool)
 {
     const auto& t = Zanders::theme();
     const auto  b = getLocalBounds().toFloat();
     const float s = b.getHeight() / 20.0f;   // 18 px keys plus room for their shadow
-    const bool  snap = getToggleState();      // true == Snap
+    const bool  on = getToggleState();        // true == the right-hand key
 
     const float gap = 8.0f * s;
     const float w   = (b.getWidth() - gap) * 0.5f;
@@ -122,18 +129,16 @@ void ReturnToggle::paintButton (juce::Graphics& g, bool shouldDrawHighlighted, b
         { b.getX(),           b.getY(), w, 18.0f * s },
         { b.getX() + w + gap, b.getY(), w, 18.0f * s }
     }};
-    const std::array<const char*, 2> names {{ "SPIN UP", "SNAP" }};
-
     for (size_t i = 0; i < 2; ++i)
     {
-        const bool active = (i == 1) == snap;
+        const bool active = (i == 1) == on;
         Draw::key (g, keys[i], active, t, s);
         if (shouldDrawHighlighted && ! active)
         {
             g.setColour (juce::Colours::white.withAlpha (0.05f));
             g.fillRoundedRectangle (keys[i], 3.0f * s);
         }
-        drawKeyFace (g, keys[i], { names[i], Fonts::legend (11.0f * s, false, 0.14f),
+        drawKeyFace (g, keys[i], { legends[i], Fonts::legend (11.0f * s, false, 0.14f),
                                    { 8.0f * s, 3.0f * s }, active, isEnabled() }, t, s);
     }
 }
@@ -159,17 +164,24 @@ TapeStopAudioProcessorEditor::TapeStopAudioProcessorEditor (TapeStopAudioProcess
 
     setupFader (stopTimeSlider,  "Stop time: how long the tape takes to wind down.");
     setupFader (startTimeSlider, "Start time: how long the tape takes to spin back up.");
+    setupFader (stopNoteSlider,  "Stop time as a note value at the host's tempo: how long the tape takes to wind down.");
+    setupFader (startNoteSlider, "Start time as a note value at the host's tempo: how long the tape takes to spin back up.");
     setupFader (curveSlider,     "Curve: linear, or exponential (a fast drop and a long linger).");
 
     addAndMakeVisible (themeSwitch);
     addAndMakeVisible (presetWindow);
     addAndMakeVisible (stopButton);
     addAndMakeVisible (returnToggle);
+    addAndMakeVisible (syncToggle);
 
     stopAttachment      = std::make_unique<APVTS::ButtonAttachment> (processorRef.getApvts(), "stop",       stopButton);
     returnAttachment    = std::make_unique<APVTS::ButtonAttachment> (processorRef.getApvts(), "returnMode", returnToggle);
+    syncAttachment      = std::make_unique<APVTS::ButtonAttachment> (processorRef.getApvts(), "sync",       syncToggle);
     stopTimeAttachment  = std::make_unique<APVTS::SliderAttachment> (processorRef.getApvts(), "stopTime",   stopTimeSlider);
     startTimeAttachment = std::make_unique<APVTS::SliderAttachment> (processorRef.getApvts(), "startTime",  startTimeSlider);
+    stopNoteAttachment  = std::make_unique<APVTS::SliderAttachment> (processorRef.getApvts(), "stopNote",   stopNoteSlider);
+    startNoteAttachment = std::make_unique<APVTS::SliderAttachment> (processorRef.getApvts(), "startNote",  startNoteSlider);
+    showSyncedFaders (syncToggle.getToggleState());
     curveAttachment     = std::make_unique<APVTS::SliderAttachment> (processorRef.getApvts(), "curve",      curveSlider);
 
     setResizable (true, false);
@@ -201,6 +213,16 @@ void TapeStopAudioProcessorEditor::themeChanged()
     repaint();
 }
 
+void TapeStopAudioProcessorEditor::showSyncedFaders (bool shouldBeSynced)
+{
+    synced = shouldBeSynced;
+    stopTimeSlider.setVisible  (! synced);
+    startTimeSlider.setVisible (! synced);
+    stopNoteSlider.setVisible  (synced);
+    startNoteSlider.setVisible (synced);
+    repaint();
+}
+
 void TapeStopAudioProcessorEditor::timerCallback()
 {
     const double now = juce::Time::getMillisecondCounterHiRes();
@@ -209,6 +231,10 @@ void TapeStopAudioProcessorEditor::timerCallback()
     dt = juce::jlimit (0.0, 0.05, dt);
 
     presetWindow.refresh();   // a preset may have come in from the host or another editor
+
+    // Sync may have changed from the key, a preset or the host's automation.
+    if (syncToggle.getToggleState() != synced)
+        showSyncedFaders (syncToggle.getToggleState());
 
     const float speed = juce::jlimit (0.0f, 1.0f, processorRef.getSpeed());
     // The tape moves at one speed, so each reel turns at a rate inversely
@@ -285,8 +311,15 @@ TapeStopAudioProcessorEditor::computeLayout (float widthPx) const
     L.meterAxis  = { x0, L.meter.getBottom() + S (4.0f), cw, S (12.0f) };
     y = L.meterAxis.getBottom() + S (20.0f);
 
-    // Engraved divider, then three faders side by side, space-22 apart.
+    // Engraved divider, with the Time row on it: its legend at the left, the
+    // MS / SYNC keys at the right under the Return keys, the line between.
+    // Then three faders side by side, space-22 apart.
     L.dividerY = y;
+    {
+        const float keysW = S (148.0f);
+        L.syncKeys  = { x0 + cw - keysW, y - S (9.0f), keysW, S (20.0f) };
+        L.syncLabel = { x0, y - S (9.0f), S (40.0f), S (18.0f) };
+    }
     y += S (2.0f) + S (20.0f);
     const float colW = (cw - 2.0f * S (22.0f)) / 3.0f;
     for (size_t i = 0; i < 3; ++i)
@@ -308,8 +341,11 @@ void TapeStopAudioProcessorEditor::resized()
     presetWindow.setBounds (layout.presetWindow.toNearestInt());
     stopButton.setBounds   (layout.stopKey.toNearestInt());
     returnToggle.setBounds (layout.returnKeys.toNearestInt());
+    syncToggle.setBounds   (layout.syncKeys.toNearestInt());
     stopTimeSlider.setBounds  (layout.faderTrack[0].toNearestInt());
     startTimeSlider.setBounds (layout.faderTrack[1].toNearestInt());
+    stopNoteSlider.setBounds  (layout.faderTrack[0].toNearestInt());
+    startNoteSlider.setBounds (layout.faderTrack[1].toNearestInt());
     curveSlider.setBounds     (layout.faderTrack[2].toNearestInt());
 }
 
@@ -475,11 +511,16 @@ void TapeStopAudioProcessorEditor::drawLedStrip (juce::Graphics& g, const Zander
     const bool returning = ! stopping && speed < 0.999f;
     const bool snap      = returnToggle.getToggleState();
 
+    // The times in ms: the faders', or with Sync on what the note values
+    // come to at the host's tempo (as the processor last worked them out).
+    const float stopMs  = synced ? processorRef.getStopTimeMs()  : (float) stopTimeSlider.getValue();
+    const float startMs = synced ? processorRef.getStartTimeMs() : (float) startTimeSlider.getValue();
+
     struct Cell { const char* name; juce::Colour colour; float level; juce::String value; };
     const std::array<Cell, 3> cells {{
         { "SPD", t.ledGreen, ledLevel (speed > 0.001f, speed),  juce::String (juce::roundToInt (speed * 100.0f)) + "%" },
-        { "BRK", t.ledRed,   ledLevel (stopping, 1.0f),          formatMs ((float) stopTimeSlider.getValue()) },
-        { "RET", t.ledBlue,  ledLevel (returning, 1.0f),         snap ? juce::String ("SNAP") : formatMs ((float) startTimeSlider.getValue()) }
+        { "BRK", t.ledRed,   ledLevel (stopping, 1.0f),          formatMs (stopMs) },
+        { "RET", t.ledBlue,  ledLevel (returning, 1.0f),         snap ? juce::String ("SNAP") : formatMs (startMs) }
     }};
 
     const float cellW = r.getWidth() / (float) cells.size();
@@ -585,8 +626,8 @@ void TapeStopAudioProcessorEditor::drawFaderLabels (juce::Graphics& g, const Zan
     const float s = L.s;
     const std::array<const char*, 3> names {{ "STOP", "START", "CURVE" }};
     const std::array<juce::String, 3> values {{
-        formatMs ((float) stopTimeSlider.getValue()),
-        formatMs ((float) startTimeSlider.getValue()),
+        synced ? noteLabel (stopNoteSlider.getValue())  : formatMs ((float) stopTimeSlider.getValue()),
+        synced ? noteLabel (startNoteSlider.getValue()) : formatMs ((float) startTimeSlider.getValue()),
         juce::String (curveSlider.getValue(), 2)
     }};
 
@@ -597,6 +638,20 @@ void TapeStopAudioProcessorEditor::drawFaderLabels (juce::Graphics& g, const Zan
         g.setFont (Fonts::readout (10.0f * s));
         Draw::engravedText (g, values[i], L.faderLabel[i], juce::Justification::centredRight, t.inkMuted, t, s);
     }
+}
+
+void TapeStopAudioProcessorEditor::drawSyncRow (juce::Graphics& g, const Zanders::Theme& t) const
+{
+    // TIME, then the divider's engraved line up to the MS / SYNC keys.
+    const auto& L = layout;
+    const float s = L.s;
+    const auto  font = Fonts::legend (11.0f * s, true, 0.16f);
+    g.setFont (font);
+    Draw::engravedText (g, "TIME", L.syncLabel, juce::Justification::centredLeft, t.ink, t, s);
+
+    const float lineFrom = L.syncLabel.getX() + Fonts::width (font, "TIME") + 8.0f * s;
+    const float lineTo   = L.syncKeys.getX() - 8.0f * s;
+    Draw::engravedLineH (g, lineFrom, lineTo, L.dividerY, t, s);
 }
 
 void TapeStopAudioProcessorEditor::paint (juce::Graphics& g)
@@ -620,6 +675,6 @@ void TapeStopAudioProcessorEditor::paint (juce::Graphics& g)
     Draw::engravedText (g, "RETURN", L.returnLabel, juce::Justification::centredLeft, t.ink, t, L.s);
 
     drawMeter (g, t, curve, phase);
-    Draw::engravedLineH (g, L.strip.getX(), L.strip.getRight(), L.dividerY, t, L.s);
+    drawSyncRow (g, t);
     drawFaderLabels (g, t);
 }

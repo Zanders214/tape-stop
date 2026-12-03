@@ -4,7 +4,9 @@
     Drives the real TapeStopAudioProcessor's PresetManager in a temporary
     folder (never the user's own presets), then the editor's preset window and
     presets panel headlessly: the arrows, the panel's list and keys, and the
-    save and delete prompts.
+    save and delete prompts. Also tempo sync on the real processor: the host's
+    tempo read from a play head (or the fallback when it gives none), the 5 s
+    limit, Sync in presets and projects, and the editor's MS / SYNC keys.
 
     Same plain check() + int main() shape as the engine tests, so it plugs
     into CTest without a framework. On Linux CTest runs it under xvfb-run.
@@ -71,7 +73,12 @@ void testFactoryPresets (TapeStopAudioProcessor& p)
     std::printf ("Factory presets:\n");
     auto& presets = p.getPresets();
     const auto& factory = presets.getConfig().factory;
-    check (factory.size() >= 5 && factory.size() <= 6, "Tape Stop comes with five or six presets");
+    check (factory.size() == 8, "Tape Stop comes with eight presets");
+    const auto syncedCount = std::count_if (factory.begin(), factory.end(), [] (const auto& f)
+    {
+        return std::any_of (f.values.begin(), f.values.end(), [] (const auto& v) { return v.first == "sync" && v.second >= 0.5f; });
+    });
+    check (syncedCount == 2, "  two of them synced to the tempo");
 
     bool allKnown = true;
     bool allInRange = true;
@@ -336,6 +343,242 @@ void testProToolsEditorSize (const juce::File& folder)
     check (other->getWidth() == 360 && other->getHeight() == 540, "other formats still open at the 360 x 540 design size");
 }
 
+//==============================================================================
+// A host's play head that reports what a test sets: tempo and time signature,
+// either, or nothing at all.
+struct FakePlayHead : juce::AudioPlayHead
+{
+    juce::Optional<PositionInfo> position;
+
+    juce::Optional<PositionInfo> getPosition() const override { return position; }
+
+    void set (juce::Optional<double> bpm, juce::Optional<TimeSignature> signature = {})
+    {
+        PositionInfo info;
+        info.setBpm (bpm);
+        info.setTimeSignature (signature);
+        position = info;
+    }
+};
+
+float noteIndex (const char* name) { return (float) TempoSync::indexOf (name); }
+
+/** Runs blocks of silence through the processor: 10 ms each at 48 kHz. */
+void runBlocks (TapeStopAudioProcessor& p, int blocks)
+{
+    juce::AudioBuffer<float> buffer (2, 480);
+    juce::MidiBuffer midi;
+    for (int i = 0; i < blocks; ++i)
+    {
+        buffer.clear();
+        p.processBlock (buffer, midi);
+    }
+}
+
+void testTempoSync (const juce::File& folder)
+{
+    std::printf ("Tempo sync:\n");
+    TapeStopAudioProcessor p;
+    p.getPresets().setFolder (folder);
+    p.prepareToPlay (48000.0, 480);
+    FakePlayHead host;
+    p.setPlayHead (&host);
+
+    check (param (p, "sync") < 0.5f && approx (param (p, "stopNote"), noteIndex ("1/4")) && approx (param (p, "startNote"), noteIndex ("1/8")),
+           "Sync starts off, with the notes at 1/4 and 1/8");
+
+    setParam (p, "stopTime", 650.0f);
+    setParam (p, "startTime", 420.0f);
+    host.set (90.0);
+    runBlocks (p, 1);
+    check (approx (p.getStopTimeMs(), 650.0f, 0.51f) && approx (p.getStartTimeMs(), 420.0f, 0.51f),
+           "with Sync off the ms faders set the times, whatever the tempo");
+
+    setParam (p, "sync", 1.0f);
+    runBlocks (p, 1);
+    check (approx (p.getStopTimeMs(), 60000.0f / 90.0f, 0.01f) && approx (p.getStartTimeMs(), 30000.0f / 90.0f, 0.01f),
+           "with Sync on, 1/4 and 1/8 at the host's 90 bpm");
+    check (approx (param (p, "stopTime"), 650.0f, 0.51f), "  and the ms setting is kept meanwhile");
+
+    host.set (120.0, juce::AudioPlayHead::TimeSignature { 3, 4 });
+    setParam (p, "stopNote", noteIndex ("1 Bar"));
+    setParam (p, "startNote", noteIndex ("1/4D"));
+    runBlocks (p, 1);
+    check (approx (p.getStopTimeMs(), 1500.0f, 0.01f) && approx (p.getStartTimeMs(), 750.0f, 0.01f),
+           "a bar follows the host's time signature (3/4 at 120 bpm: 1.5 s)");
+
+    // No tempo: 120 bpm, 4/4.
+    host.set ({}, {});
+    runBlocks (p, 1);
+    check (approx (p.getStopTimeMs(), 2000.0f, 0.01f), "a host that reports no tempo or time signature counts as 120 bpm, 4/4");
+    host.set (0.0);
+    runBlocks (p, 1);
+    check (approx (p.getStopTimeMs(), 2000.0f, 0.01f), "  as does one that reports 0 bpm");
+    host.position = {};
+    runBlocks (p, 1);
+    check (approx (p.getStopTimeMs(), 2000.0f, 0.01f), "  or no position at all");
+    p.setPlayHead (nullptr);
+    runBlocks (p, 1);
+    check (approx (p.getStopTimeMs(), 2000.0f, 0.01f), "  or no play head (the standalone app)");
+    p.setPlayHead (&host);
+
+    // The ring buffer holds 5 s of Stop and 5 s of Start.
+    host.set (60.0, juce::AudioPlayHead::TimeSignature { 4, 4 });
+    setParam (p, "stopNote", noteIndex ("2 Bars"));
+    setParam (p, "startNote", noteIndex ("2 Bars"));
+    runBlocks (p, 1);
+    check (approx (p.getStopTimeMs(), 5000.0f, 0.01f) && approx (p.getStartTimeMs(), 5000.0f, 0.01f),
+           "two bars at 60 bpm (8 s) are held to the 5 s the buffer allows");
+    check (approx ((float) TapeStopAudioProcessor::maxStopTimeSeconds, 5.0f) && approx ((float) TapeStopAudioProcessor::maxStartTimeSeconds, 5.0f),
+           "  which is still the most the processor prepares the engine for");
+
+    // The tape really stops in time: a beat at 120 bpm is 500 ms (50 blocks).
+    setParam (p, "curve", 0.5f);
+    setParam (p, "stopNote", noteIndex ("1/4"));
+    host.set (120.0);
+    runBlocks (p, 1);
+    setParam (p, "stop", 1.0f);
+    runBlocks (p, 48);
+    const float before = p.getSpeed();
+    runBlocks (p, 3);
+    check (before > 0.0f && p.getSpeed() == 0.0f, "a 1/4 stop at 120 bpm comes to rest after 500 ms");
+    setParam (p, "stop", 0.0f);
+    runBlocks (p, 300);
+
+    // A tempo change mid-ramp changes the rate from the next block: half the
+    // stop at 120 bpm (250 ms), the other half at 60 bpm (500 ms).
+    check (p.getSpeed() == 1.0f, "(back up to speed)");
+    setParam (p, "stop", 1.0f);
+    runBlocks (p, 25);
+    host.set (60.0);
+    runBlocks (p, 48);
+    const float slowed = p.getSpeed();
+    runBlocks (p, 4);
+    check (slowed > 0.0f && p.getSpeed() == 0.0f, "a tempo change part-way through a stop changes its rate from the next block");
+    setParam (p, "stop", 0.0f);
+    p.setPlayHead (nullptr);
+}
+
+void testSyncPresets (TapeStopAudioProcessor& p, const juce::File& root)
+{
+    std::printf ("Sync in presets and projects:\n");
+    auto& presets = p.getPresets();
+
+    presets.loadInit();
+    setParam (p, "sync", 1.0f);
+    setParam (p, "stopNote", noteIndex ("1/2"));
+    setParam (p, "startNote", noteIndex ("1/16T"));
+    setParam (p, "stopTime", 1111.0f);
+    check (presets.save ("Synced Stop").isEmpty(), "a synced sound saves as a preset");
+    const auto captured = presets.capture();
+    check (captured.getChildWithProperty ("id", "sync").isValid() && captured.getChildWithProperty ("id", "stopNote").isValid()
+             && captured.getChildWithProperty ("id", "startNote").isValid(),
+           "  holding Sync and both note values");
+
+    presets.loadInit();
+    check (param (p, "sync") < 0.5f && approx (param (p, "stopNote"), noteIndex ("1/4")) && approx (param (p, "startNote"), noteIndex ("1/8")),
+           "Init turns Sync off and the notes back to 1/4 and 1/8");
+
+    check (presets.load (presets.fileFor ("Synced Stop")).isEmpty() && param (p, "sync") >= 0.5f
+             && approx (param (p, "stopNote"), noteIndex ("1/2")) && approx (param (p, "startNote"), noteIndex ("1/16T"))
+             && approx (param (p, "stopTime"), 1111.0f, 0.51f),
+           "the preset loads back synced, with its notes and its ms time");
+
+    // A preset from before Sync: it loads unsynced, sounding as it always did.
+    const auto beforeSync = root.getChildFile ("Before Sync.tapestop");
+    beforeSync.replaceWithText ("<TAPESTOP_PRESET version=\"1\"><PARAM id=\"stopTime\" value=\"650\"/>"
+                                "<PARAM id=\"startTime\" value=\"450\"/><PARAM id=\"curve\" value=\"0.45\"/>"
+                                "<PARAM id=\"returnMode\" value=\"0\"/></TAPESTOP_PRESET>");
+    check (presets.load (beforeSync).isEmpty() && param (p, "sync") < 0.5f && approx (param (p, "stopTime"), 650.0f, 0.51f)
+             && approx (param (p, "stopNote"), noteIndex ("1/4")),
+           "a preset from before Sync loads with it off, in ms as before");
+
+    // With the project.
+    presets.load (presets.fileFor ("Synced Stop"));
+    juce::MemoryBlock saved;
+    p.getStateInformation (saved);
+    TapeStopAudioProcessor restored;
+    restored.getPresets().setFolder (presets.getFolder());
+    restored.setStateInformation (saved.getData(), (int) saved.getSize());
+    check (param (restored, "sync") >= 0.5f && approx (param (restored, "stopNote"), noteIndex ("1/2"))
+             && approx (param (restored, "startNote"), noteIndex ("1/16T")),
+           "Sync and the notes are saved with the project");
+
+    // A project from before Sync: its state has no sync, stopNote or startNote.
+    auto older = p.getApvts().copyState();
+    for (const auto* id : { "sync", "stopNote", "startNote" })
+        older.removeChild (older.getChildWithProperty ("id", id), nullptr);
+    juce::MemoryBlock olderProject;
+    if (const auto xml = older.createXml())
+        juce::AudioProcessor::copyXmlToBinary (*xml, olderProject);
+    TapeStopAudioProcessor reopened;
+    reopened.getPresets().setFolder (presets.getFolder());
+    reopened.setStateInformation (olderProject.getData(), (int) olderProject.getSize());
+    check (param (reopened, "sync") < 0.5f && approx (param (reopened, "stopTime"), 1111.0f, 0.51f),
+           "a project from before Sync opens with it off");
+
+    presets.loadInit();
+}
+
+void testSyncKeys (TapeStopAudioProcessor& p)
+{
+    std::printf ("MS / SYNC keys:\n");
+    p.getPresets().loadInit();
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    editor->setSize (360, 540);
+
+    auto* keys = findChild<SyncToggle> (*editor);
+    check (keys != nullptr && keys->isVisible() && ! keys->getToggleState(), "the face has MS / SYNC keys, on MS");
+    if (keys == nullptr)
+        return;
+
+    auto* returnKeys = findChild<ReturnToggle> (*editor);
+    check (returnKeys != nullptr && keys->getWidth() == returnKeys->getWidth() && keys->getRight() == returnKeys->getRight()
+             && keys->getHeight() == returnKeys->getHeight(),
+           "  the size of the Return keys, right under them");
+
+    auto notesShowing = [&editor]
+    {
+        int ms = 0, notes = 0;
+        for (auto* child : editor->getChildren())
+            if (auto* slider = dynamic_cast<juce::Slider*> (child); slider != nullptr && slider->isVisible())
+                (slider->getTooltip().contains ("note value") ? notes : ms) += 1;
+        return std::pair { ms, notes };
+    };
+    check (notesShowing() == std::pair { 3, 0 }, "on MS, the Stop and Start faders are in ms");
+
+    keys->triggerClick();
+    pump();
+    check (param (p, "sync") >= 0.5f, "a click on SYNC turns Sync on");
+    check (notesShowing() == std::pair { 1, 2 }, "  and the Stop and Start faders step through note values");
+
+    for (auto* child : editor->getChildren())
+        if (auto* slider = dynamic_cast<juce::Slider*> (child); slider != nullptr && slider->getTooltip().contains ("Stop time as a note"))
+        {
+            check (approx ((float) slider->getMinimum(), 0.0f) && approx ((float) slider->getMaximum(), (float) (TempoSync::numNotes - 1))
+                     && approx ((float) slider->getInterval(), 1.0f),
+                   "  one step per note value, so the fader snaps to them");
+            slider->setValue (slider->getValue() + 0.4, juce::sendNotificationSync);
+            check (approx (param (p, "stopNote"), noteIndex ("1/4")), "  (a nudge less than a step stays on 1/4)");
+        }
+
+    setParam (p, "sync", 0.0f);   // as the host's automation would
+    pump();
+    pump();
+    check (! keys->getToggleState() && notesShowing() == std::pair { 3, 0 }, "Sync turned off by the host brings the ms faders back");
+
+    for (int width : { 360, 720 })
+    {
+        setParam (p, "sync", 1.0f);
+        pump();
+        pump();
+        editor->setSize (width, width * 3 / 2);
+        const auto image = editor->createComponentSnapshot (editor->getLocalBounds());
+        check (image.getPixelAt (width / 2, width * 5 / 4).getAlpha() > 0, "the face with Sync on paints at " + std::to_string (width) + " px");
+    }
+    setParam (p, "sync", 0.0f);
+}
+
 void testEditor (TapeStopAudioProcessor& p)
 {
     std::printf ("Preset window and panel:\n");
@@ -515,8 +758,11 @@ int main()
         testFactoryPresets (p);
         testUserPresets (p, root);
         testStateWhileLoading (p);
+        testSyncPresets (p, root);
         testEditor (p);
+        testSyncKeys (p);
     }
+    testTempoSync (root.getChildFile ("SyncPresets"));
     testFactoryRetry (root);
     testProToolsEditorSize (root.getChildFile ("SizePresets"));
 
