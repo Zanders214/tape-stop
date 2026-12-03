@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796229840283,
+  "lastUpdate": 1796315405121,
   "repoUrl": "https://github.com/ZandersAudio/tape-stop",
   "entries": {
     "Tape Stop DSP": [
@@ -852,6 +852,45 @@ window.BENCHMARK_DATA = {
           {
             "name": "processBlock (running)",
             "value": 3669.704,
+            "unit": "ns/block"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "152227414+Zanders214@users.noreply.github.com",
+            "name": "Dennis Zanders",
+            "username": "Zanders214"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "4f06791f2e96ee739e549120c6ae44da686671e6",
+          "message": "Merge pull request #29 from ZandersAudio/claude/aax\n\nAdd an AAX plug-in for Pro Tools",
+          "timestamp": "2026-12-03T17:24:53+01:00",
+          "tree_id": "8db58a9376618dfab94e102a058284585772f649",
+          "url": "https://github.com/ZandersAudio/tape-stop/commit/4f06791f2e96ee739e549120c6ae44da686671e6"
+        },
+        "date": 1796315404653,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 2869.475,
+            "unit": "ns/block"
+          },
+          {
+            "name": "DSP load @48k/512",
+            "value": 0.027,
+            "unit": "%"
+          },
+          {
+            "name": "processBlock (running)",
+            "value": 3304.976,
             "unit": "ns/block"
           }
         ]
