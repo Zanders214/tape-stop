@@ -4,7 +4,7 @@
 # and runs uninstall.sh, so users remove Tape Stop the way they installed it,
 # by double-clicking a .pkg. macOS Installer has no uninstall mode of its own.
 #
-# It removes the VST3, AU and standalone app the installer put in place, any
+# It removes the VST3, AU, AAX and standalone app the installer put in place, any
 # copies of the plug-ins in a user's own ~/Library/Audio/Plug-Ins, and the
 # installer's receipts. Settings and presets are kept.
 #
@@ -54,6 +54,7 @@ cat > "$WORK/resources/welcome.html" <<HTML
 <ul>
   <li>the VST3 plug-in in /Library/Audio/Plug-Ins/VST3</li>
   <li>the Audio Unit in /Library/Audio/Plug-Ins/Components</li>
+  <li>the AAX plug-in for Pro Tools in /Library/Application Support/Avid/Audio/Plug-Ins</li>
   <li>the standalone app in /Applications</li>
   <li>any copies of the plug-ins in a user's own Library/Audio/Plug-Ins folder</li>
 </ul>

@@ -36,12 +36,20 @@ else()
     FetchContent_MakeAvailable(JUCE)
 endif()
 
+# AAX (Pro Tools) is built on macOS and Windows only, as Avid supports. JUCE
+# includes the AAX SDK. Unsigned, it loads in Pro Tools Developer; the retail
+# Pro Tools needs it signed with PACE's wraptool first.
+set(TAPESTOP_FORMATS VST3 AU Standalone)
+if(APPLE OR WIN32)
+    list(APPEND TAPESTOP_FORMATS AAX)
+endif()
+
 juce_add_plugin(TapeStop
     COMPANY_NAME                "ZandersAudio"
     BUNDLE_ID                   com.zandersaudio.tapestop
     PLUGIN_MANUFACTURER_CODE    Zand
     PLUGIN_CODE                 Tstp
-    FORMATS                     VST3 AU Standalone
+    FORMATS                     ${TAPESTOP_FORMATS}
     PRODUCT_NAME                "Tape Stop"
     IS_SYNTH                    FALSE
     NEEDS_MIDI_INPUT            FALSE
@@ -50,7 +58,10 @@ juce_add_plugin(TapeStop
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
     COPY_PLUGIN_AFTER_BUILD     FALSE
     VST3_CATEGORIES             Fx Modulation
-    AU_MAIN_TYPE                kAudioUnitType_Effect)
+    AU_MAIN_TYPE                kAudioUnitType_Effect
+    AAX_IDENTIFIER              com.zandersaudio.tapestop
+    AAX_CATEGORY                AAX_ePlugInCategory_Modulation
+    DISABLE_AAX_MULTI_MONO      TRUE)
 
 juce_generate_juce_header(TapeStop)
 
@@ -73,7 +84,10 @@ target_compile_definitions(TapeStop
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0
-        JUCE_DISPLAY_SPLASH_SCREEN=0)
+        JUCE_DISPLAY_SPLASH_SCREEN=0
+        # In Pro Tools a real-time insert only, as Pre-Drop is: not offered
+        # as an AudioSuite (offline clip) process, which it isn't built for.
+        JucePlugin_AAXDisableAudioSuite=1)
 
 target_link_libraries(TapeStop
     PRIVATE

@@ -309,6 +309,33 @@ void testFactoryRetry (const juce::File& root)
     check (presets.installFactoryPresets() == 0, "then, with all there, never again");
 }
 
+// Pro Tools won't make its plug-in window narrower than its own header, so the
+// AAX opens wide enough to fill it, in the same 2:3 shape, and can't be made
+// narrower; every other format keeps the 360 x 540 design size as its least.
+void testProToolsEditorSize (const juce::File& folder)
+{
+    std::printf ("Editor size in Pro Tools:\n");
+
+    juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_AAX);
+    TapeStopAudioProcessor aax;
+    juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Undefined);
+    aax.getPresets().setFolder (folder);
+    std::unique_ptr<juce::AudioProcessorEditor> editor (aax.createEditor());
+
+    check (editor->getWidth() == 456 && editor->getHeight() == 684, "an AAX editor opens at 456 x 684");
+    editor->setBoundsConstrained ({ 0, 0, 360, 540 });   // as a drag of the resize corner would
+    check (editor->getWidth() == 456 && editor->getHeight() == 684, "an AAX editor can't be made narrower than Pro Tools' header");
+    editor->setBoundsConstrained ({ 0, 0, 720, 1080 });
+    check (editor->getWidth() == 720 && editor->getHeight() == 1080, "an AAX editor still grows to twice the design size");
+
+    juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_VST3);
+    TapeStopAudioProcessor vst3;
+    juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Undefined);
+    vst3.getPresets().setFolder (folder);
+    std::unique_ptr<juce::AudioProcessorEditor> other (vst3.createEditor());
+    check (other->getWidth() == 360 && other->getHeight() == 540, "other formats still open at the 360 x 540 design size");
+}
+
 void testEditor (TapeStopAudioProcessor& p)
 {
     std::printf ("Preset window and panel:\n");
@@ -491,6 +518,7 @@ int main()
         testEditor (p);
     }
     testFactoryRetry (root);
+    testProToolsEditorSize (root.getChildFile ("SizePresets"));
 
     root.deleteRecursively();
     std::printf ("\n%s (%d failure%s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures, failures == 1 ? "" : "s");
