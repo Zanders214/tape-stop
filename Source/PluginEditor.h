@@ -105,6 +105,13 @@ public:
 private:
     using APVTS = juce::AudioProcessorValueTreeState;
 
+    // A row with its legend at the left and a pair of keys at the right.
+    struct KeyRow
+    {
+        juce::Rectangle<float> label;
+        juce::Rectangle<float> keys;
+    };
+
     // Every part's rectangle for one frame, in pixels.
     struct Layout
     {
@@ -119,14 +126,12 @@ private:
         float guideDx    = 0.0f;                // each guide post from the window's centre
         juce::Rectangle<float> strip;
         juce::Rectangle<float> stopKey;
-        juce::Rectangle<float> returnLabel;
-        juce::Rectangle<float> returnKeys;
+        KeyRow returnRow;
         juce::Rectangle<float> meterLabel;
         juce::Rectangle<float> meter;
         juce::Rectangle<float> meterAxis;
         float dividerY = 0.0f;
-        juce::Rectangle<float> syncLabel;
-        juce::Rectangle<float> syncKeys;
+        KeyRow syncRow;                         // on the divider
         std::array<juce::Rectangle<float>, 3> faderLabel;
         std::array<juce::Rectangle<float>, 3> faderTrack;
     };
@@ -169,14 +174,19 @@ private:
     juce::Slider curveSlider;
     bool         synced = false;   // which pair of Stop / Start faders is showing
 
-    std::unique_ptr<APVTS::ButtonAttachment> stopAttachment;
-    std::unique_ptr<APVTS::ButtonAttachment> returnAttachment;
-    std::unique_ptr<APVTS::ButtonAttachment> syncAttachment;
-    std::unique_ptr<APVTS::SliderAttachment> stopTimeAttachment;
-    std::unique_ptr<APVTS::SliderAttachment> startTimeAttachment;
-    std::unique_ptr<APVTS::SliderAttachment> stopNoteAttachment;
-    std::unique_ptr<APVTS::SliderAttachment> startNoteAttachment;
-    std::unique_ptr<APVTS::SliderAttachment> curveAttachment;
+    // What ties each key and fader to its parameter.
+    struct Attachments
+    {
+        std::unique_ptr<APVTS::ButtonAttachment> stop;
+        std::unique_ptr<APVTS::ButtonAttachment> returnMode;
+        std::unique_ptr<APVTS::ButtonAttachment> sync;
+        std::unique_ptr<APVTS::SliderAttachment> stopTime;
+        std::unique_ptr<APVTS::SliderAttachment> startTime;
+        std::unique_ptr<APVTS::SliderAttachment> stopNote;
+        std::unique_ptr<APVTS::SliderAttachment> startNote;
+        std::unique_ptr<APVTS::SliderAttachment> curve;
+    };
+    Attachments attachments;
 
     // Animation state.
     std::array<double, 2> reelAngleDeg {};   // [0] supply, [1] take-up

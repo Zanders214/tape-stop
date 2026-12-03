@@ -77,12 +77,12 @@ public:
 
     // The Stop and Start times the engine was last given, in ms: the ms
     // parameters, or with Sync on the note values at the host's tempo.
-    float getStopTimeMs()  const noexcept { return stopTimeMsInUse.load (std::memory_order_relaxed); }
-    float getStartTimeMs() const noexcept { return startTimeMsInUse.load (std::memory_order_relaxed); }
+    float getStopTimeMs()  const noexcept { return stopTimeMsInUse.load(); }
+    float getStartTimeMs() const noexcept { return startTimeMsInUse.load(); }
 
     /** The tempo and time signature a play head reports, with TempoSync's
         fallbacks (120 bpm, 4/4) for whatever it doesn't, or if there's none. */
-    static TempoSync::Tempo tempoFrom (juce::AudioPlayHead* host);
+    static TempoSync::Tempo tempoFrom (const juce::AudioPlayHead* host);
 
     // The longest spin-down and spin-up, in seconds (the Stop Time and Start
     // Time ranges). Together they bound the ring-buffer size. A synced time

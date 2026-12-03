@@ -118,8 +118,8 @@ void TapeStopAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         stopMs  = (float) TempoSync::noteToMs (juce::roundToInt (stopNoteParam->load()),  tempo, maxStopTimeSeconds  * 1000.0);
         startMs = (float) TempoSync::noteToMs (juce::roundToInt (startNoteParam->load()), tempo, maxStartTimeSeconds * 1000.0);
     }
-    stopTimeMsInUse.store  (stopMs,  std::memory_order_relaxed);
-    startTimeMsInUse.store (startMs, std::memory_order_relaxed);
+    stopTimeMsInUse.store  (stopMs);
+    startTimeMsInUse.store (startMs);
 
     engine.setStopEngaged (stopParam->load() >= 0.5f);
     engine.setTimes (stopMs, startMs);
@@ -131,7 +131,7 @@ void TapeStopAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     engine.process (buffer);
 }
 
-TempoSync::Tempo TapeStopAudioProcessor::tempoFrom (juce::AudioPlayHead* host)
+TempoSync::Tempo TapeStopAudioProcessor::tempoFrom (const juce::AudioPlayHead* host)
 {
     TempoSync::Tempo tempo;
     if (host == nullptr)

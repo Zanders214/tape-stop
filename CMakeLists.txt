@@ -173,6 +173,10 @@ if(TAPESTOP_BUILD_TESTS)
     # The tempo-sync note values and their length in ms: plain C++, no JUCE.
     add_executable(TapeStopSyncTests Tests/TempoSyncTests.cpp)
     target_include_directories(TapeStopSyncTests PRIVATE Source)
+    if(TAPESTOP_ENABLE_COVERAGE)                         # TempoSync.h counts towards coverage too
+        target_compile_options(TapeStopSyncTests PRIVATE --coverage -O0 -g)
+        target_link_options(TapeStopSyncTests PRIVATE --coverage)
+    endif()
     add_test(NAME TempoSync COMMAND TapeStopSyncTests)
 
     # The presets: the real processor's PresetManager in a temporary folder,

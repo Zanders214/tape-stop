@@ -12,6 +12,27 @@ namespace Zanders
         constexpr int formatVersion = 1;
         constexpr int maxNameLength = 128;          // what juce::File::createLegalFileName cuts a name to
         constexpr int mostNumberedCopies = 10000;   // an import gives up looking for a free name after this
+
+        /** The factory presets a folder from before the .factory-presets
+            record had been offered, from what that version left there. Older
+            versions marked a folder once every factory preset was in
+            (.factory-presets-1), and until then listed the ones that were.
+            Both are left as they are, for a downgrade to read. */
+        juce::StringArray legacyOffered (const juce::File& folder, const PresetManager::Config& config)
+        {
+            juce::StringArray offered;
+            if (folder.getChildFile (".factory-presets-1").existsAsFile())
+            {
+                for (const auto& factory : config.factory)
+                    if (config.legacyFactory.isEmpty() || config.legacyFactory.contains (factory.name))
+                        offered.add (factory.name);
+            }
+            else if (const auto progress = folder.getChildFile (".factory-presets-1-installed"); progress.existsAsFile())
+            {
+                offered.addLines (progress.loadFileAsString());
+            }
+            return offered;
+        }
     }
 
     struct PresetManager::ScopedChange
@@ -349,7 +370,7 @@ namespace Zanders
         if (recorded)
             offered.addLines (record.loadFileAsString());
         else
-            offered = legacyOffered();
+            offered = legacyOffered (presetFolder, config);
         offered.removeEmptyStrings();
 
         int written = 0;
@@ -375,25 +396,6 @@ namespace Zanders
         if (changed)
             record.replaceWithText (offered.joinIntoString ("\n"));
         return written;
-    }
-
-    juce::StringArray PresetManager::legacyOffered() const
-    {
-        // Older versions marked a folder once every factory preset was in
-        // (.factory-presets-1), and until then listed the ones that were.
-        // Both are left as they are, for a downgrade to read.
-        juce::StringArray offered;
-        if (presetFolder.getChildFile (".factory-presets-1").existsAsFile())
-        {
-            for (const auto& factory : config.factory)
-                if (config.legacyFactory.isEmpty() || config.legacyFactory.contains (factory.name))
-                    offered.add (factory.name);
-        }
-        else if (const auto progress = presetFolder.getChildFile (".factory-presets-1-installed"); progress.existsAsFile())
-        {
-            offered.addLines (progress.loadFileAsString());
-        }
-        return offered;
     }
 
     juce::String PresetManager::write (const juce::ValueTree& preset, const juce::File& file)

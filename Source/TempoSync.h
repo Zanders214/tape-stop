@@ -49,7 +49,7 @@ namespace TempoSync
     inline constexpr int numNotes = (int) notes.size();
 
     /** Where a step is in the list. */
-    inline constexpr int indexOf (const char* name)
+    constexpr int indexOf (const char* name)
     {
         for (int i = 0; i < numNotes; ++i)
         {

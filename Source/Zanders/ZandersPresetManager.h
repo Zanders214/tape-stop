@@ -144,10 +144,6 @@ namespace Zanders
     private:
         juce::String notAPreset (const juce::File& file) const;
 
-        /** The factory presets a folder from before the .factory-presets
-            record had been offered, from what that version left there. */
-        juce::StringArray legacyOffered() const;
-
         juce::String writeAs (const juce::String& name);
 
         /** `typed` made legal as a file name, without leading dots and spaces. */
