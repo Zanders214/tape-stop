@@ -547,16 +547,16 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
             <span class="key">Snap</span>
             <p class="where">The default · lands on the beat</p>
             <p>If the tape has fully stopped, the live sound comes straight back the moment you release Stop, faded in over 5 ms so it starts without a click.</p>
-            <p>Release Stop while the tape is still audibly winding down and a short crossfade (30 ms) takes you to the live sound instead.</p>
+            <p>Release Stop while the tape is still audibly winding down and a short crossfade (50 ms) takes you to the live sound instead.</p>
           </div>
           <div class="mode">
             <span class="key">Spin up</span>
             <p class="where">Turntable style · uses Start</p>
-            <p>The tape speeds back up over the <span class="lg">Start</span> time, playing the sound it held while it was stopped, so you hear the music rise back up in pitch.</p>
-            <p>Once it's back at full speed, a short crossfade joins the live sound. The tape never runs faster than normal, so there's no chipmunk squeal on the way up.</p>
+            <p>The tape speeds back up over the <span class="lg">Start</span> time, starting from the music that's playing now, so you hear it rise back up in pitch and settle onto full speed. Release Stop while the tape is still winding down and it first crossfades to the music that's playing now, without a break in the pitch, then speeds up from there.</p>
+            <p>Once it's back at full speed, a short crossfade (50 ms) joins the live sound. The tape never runs faster than normal, so there's no chipmunk squeal on the way up.</p>
           </div>
         </div>
-        <div class="note"><span class="led blue"></span><p>While it spins up, the music you hear is a little behind the beat, because it's the sound the tape held: Spin up starts from audio up to five seconds before you released Stop. Use <span class="lg">Snap</span> when the drop has to land exactly on the downbeat, or keep <span class="lg">Start</span> short.</p></div>
+        <div class="note"><span class="led blue"></span><p>While it spins up, the music you hear falls a little behind the beat, because a slow tape plays less music than the time that passes. The crossfade skips ahead by that much to catch up, so the longer the <span class="lg">Start</span> time, the bigger the skip. Use <span class="lg">Snap</span> when the drop has to land exactly on the downbeat, or keep <span class="lg">Start</span> short.</p></div>
       </section>
 
       <!-- 06 Presets -->
@@ -624,7 +624,7 @@ footer { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: spac
             <tbody>
               <tr><td><strong>Tape Stop doesn't appear in my DAW</strong></td><td>Restart the DAW or run its plug-in scan again. Check that the plug-in is in its folder under Installing.</td></tr>
               <tr><td><strong>Nothing happens</strong></td><td>The tape only stops while Stop is on. Check that your automation is on the <strong>Stop</strong> parameter and that it's playing back: if you clicked the STOP key by hand, your DAW may have switched that automation off until you re-enable it.</td></tr>
-              <tr><td><strong>The music comes back late</strong></td><td>Return is set to Spin up, which plays the held sound until it catches up. Switch to Snap, or shorten Start.</td></tr>
+              <tr><td><strong>The music comes back late</strong></td><td>Return is set to Spin up: the tape falls behind while it speeds up, then catches up at full speed. Switch to Snap, or shorten Start.</td></tr>
               <tr><td><strong>The stop is too fast or too slow</strong></td><td>Set the Stop fader, or press <span class="key">Sync</span> to set it in beats. The longest stop is 5 seconds.</td></tr>
               <tr><td><strong>Loading a preset didn't stop the tape</strong></td><td>That's by design: a preset never changes the Stop switch, so it can't stop or restart your music.</td></tr>
               <tr><td><strong>I want the factory presets back</strong></td><td>Click FOLDER in the presets panel and delete the hidden <code>.factory-presets</code> file there (and <code>.factory-presets-1</code>, if there is one). The factory presets you don't have come back the next time you open the panel (the ones you have are left as they are).</td></tr>
