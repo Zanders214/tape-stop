@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796343727517,
+  "lastUpdate": 1796391564651,
   "repoUrl": "https://github.com/ZandersAudio/tape-stop",
   "entries": {
     "Tape Stop DSP": [
@@ -1047,6 +1047,45 @@ window.BENCHMARK_DATA = {
           {
             "name": "processBlock (running)",
             "value": 3681.204,
+            "unit": "ns/block"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "152227414+Zanders214@users.noreply.github.com",
+            "name": "Dennis Zanders",
+            "username": "Zanders214"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "88db3f71ac65fbf2b4bbaea25354bce1555853a7",
+          "message": "Merge pull request #32 from ZandersAudio/dev\n\nRelease 0.3.0: tempo sync and a smoother Spin Up",
+          "timestamp": "2026-12-04T14:33:36+01:00",
+          "tree_id": "2dd794bb7c509916d64fed44f96a10f6ca6c2d77",
+          "url": "https://github.com/ZandersAudio/tape-stop/commit/88db3f71ac65fbf2b4bbaea25354bce1555853a7"
+        },
+        "date": 1796391564218,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 2819.246,
+            "unit": "ns/block"
+          },
+          {
+            "name": "DSP load @48k/512",
+            "value": 0.026,
+            "unit": "%"
+          },
+          {
+            "name": "processBlock (running)",
+            "value": 3195.667,
             "unit": "ns/block"
           }
         ]
