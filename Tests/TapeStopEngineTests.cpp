@@ -585,6 +585,55 @@ void testSpinUpMidWindDownPlaysCurrentAudio()
     check (delay >= 0 && delay <= 8, "and it returns to live (delay " + std::to_string (delay) + ")");
 }
 
+// ---- Test 13c: a stop and release during the release jump. ------------------
+// Regression: re-engaging during the jump's 50 ms crossfade and releasing
+// again from silence moved the reader to the live edge but left the jump's
+// offset pending; when the jump finished it pushed the reader ~2,500 samples
+// ahead of the writer, onto stale audio (silence here, on a steady tone).
+void testStopAndReleaseDuringJump()
+{
+    std::printf ("Stop and release during the release jump:\n");
+    constexpr double sr = 48000.0;
+
+    TapeStopEngine engine;
+    engine.prepare (sr, 1, 5.0, 5.0);
+    engine.setTimes (100.0f, 100.0f);
+    engine.setCurve (1.0f);
+    engine.setReturnMode (TapeStopEngine::ReturnMode::SpinUp);
+
+    const int nRun = (int) (sr * 0.2), nHold = (int) (sr * 0.08), nRel = (int) (sr * 0.002);
+    const int nReStop = (int) (sr * 0.025), nAfter = (int) (sr * 1.0);
+    auto full = makeSine (sr, 440.0, nRun + nHold + nRel + nReStop + nAfter);
+    float* d  = full.getWritePointer (0);
+    int pos   = 0;
+    auto run  = [&] (bool engaged, int len)
+    {
+        engine.setStopEngaged (engaged);
+        float* ptr = d + pos;
+        juce::AudioBuffer<float> slice (&ptr, 1, len);
+        engine.process (slice);
+        pos += len;
+    };
+    run (false, nRun);
+    run (true,  nHold);   // still audibly slowing: releasing starts a jump
+    run (false, nRel);
+    run (true,  nReStop); // stop again mid-jump, down to silence
+    const int released = pos;
+    run (false, nAfter);  // release from silence
+
+    // 30-60 ms into the spin-up the tone is clearly audible, rising. Ahead of
+    // the writer it read the ring's stale (here: never written) contents.
+    const float rms = full.getRMSLevel (0, released + (int) (sr * 0.03), (int) (sr * 0.03));
+    check (rms > 0.1f, "the spin-up plays the tone (rms " + std::to_string (rms) + ")");
+
+    // Past the spin-up and the rejoin, it must be exactly the live tone again.
+    const auto in = makeSine (sr, 440.0, full.getNumSamples());
+    float maxDiff = 0.0f;
+    for (int i = full.getNumSamples() - (int) (sr * 0.5); i < full.getNumSamples(); ++i)
+        maxDiff = juce::jmax (maxDiff, std::abs (d[i] - in.getSample (0, i)));
+    check (maxDiff < 1.0e-4f, "it returns to the live tone (maxDiff " + std::to_string (maxDiff) + ")");
+}
+
 // ---- Test 14: the spin-up eases onto full speed. ----------------------------
 // The curve used to reach unity at its steepest point, so the tape sounded as
 // if it suddenly locked to speed. Over the last 5 ms the speed must barely
@@ -695,6 +744,7 @@ int main()
     testNonFiniteSettingsIgnored();
     testSpinUpPlaysCurrentAudio();
     testSpinUpMidWindDownPlaysCurrentAudio();
+    testStopAndReleaseDuringJump();
     testSpinUpEasesOntoFullSpeed();
     testRejoinKeepsLevel();
 

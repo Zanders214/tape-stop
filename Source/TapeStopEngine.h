@@ -120,7 +120,7 @@ public:
 
         jump.active = false;
         jump.x      = 0.0;
-        jump.offset = 0.0;
+        jump.pos    = 0.0;
         jump.updateGains();
 
         wasEngaged = false;
@@ -215,6 +215,8 @@ public:
                 advanceJump();
 
             readPos += readInc;
+            if (jump.active)
+                jump.pos += readInc;   // same speed as the tape: never passes the writer
             keepReaderInRange();
 
             // 4) Advance the control ramp, then map phase -> speed via the curve.
@@ -250,7 +252,7 @@ private:
 
         // While jumping, a second reader at the same speed starts from the
         // live edge; it never reads past the sample just written.
-        const Tap ahead = tapAt (juce::jmin (readPos + jump.offset, (double) writeIndex));
+        const Tap ahead = tapAt (juce::jmin (jump.pos, (double) writeIndex));
 
         for (int ch = 0; ch < numCh; ++ch)
         {
@@ -288,7 +290,7 @@ private:
             // plays what is playing now, and only its own lag (the audio a
             // sub-unity speed falls behind by) is left to close at the end.
             // The output is silent here, so the move is inaudible.
-            readPos = (double) writeIndex;
+            moveReaderToLiveEdge();
             readInc = 0.0;
         }
         else if (returnMode == ReturnMode::Snap && gain <= kSnapSilenceGain)
@@ -298,7 +300,7 @@ private:
             // signal fades in over kSnapFadeInMs: starting it at full level
             // mid-waveform would be a step out of silence, i.e. a click. The
             // Start Time ramp is intentionally bypassed here.
-            readPos = (double) writeIndex;
+            moveReaderToLiveEdge();
             phase   = 0.0;
             speed   = 1.0;
             readInc = 0.0;
@@ -319,7 +321,7 @@ private:
             jump.active     = true;
             jump.x          = 0.0;
             jump.equalPower = true;  // over kJumpMinGapMs apart: different audio
-            jump.offset     = gap - readInc; // lands on the next sample written
+            jump.pos        = (double) writeIndex - readInc; // reads the next sample written
             jump.updateGains();
         }
         else if (gap > 1.0 && ! jump.active && (returnMode == ReturnMode::Snap || phase <= 0.0))
@@ -356,7 +358,7 @@ private:
             // and resume transparent passthrough.
             resync.active = false;
             resync.x      = 0.0;
-            readPos       = (double) writeIndex;
+            moveReaderToLiveEdge();
             readInc       = 0.0;
             phase         = 0.0;
             speed         = 1.0;
@@ -372,7 +374,8 @@ private:
 
     /** Moves the release jump on by one sample. It runs to the end even if
         Stop is engaged again: both readers move at the same speed, so the
-        stop simply carries on from the live-edge reader. */
+        stop simply carries on from the live-edge reader. Only a move to the
+        live edge (moveReaderToLiveEdge) ends it early. */
     void advanceJump() noexcept
     {
         jump.x += jump.inc;
@@ -380,10 +383,9 @@ private:
 
         if (jump.x >= 1.0)
         {
-            readPos    += jump.offset;
+            readPos     = jump.pos;
             jump.active = false;
             jump.x      = 0.0;
-            jump.offset = 0.0;
         }
     }
 
@@ -407,7 +409,18 @@ private:
         // Once spun back up and caught up, hard-lock to unity so we sit
         // exactly on the write head (no fractional drift, bit-transparent).
         if (! engaged && phase <= 0.0 && (double) writeIndex - readPos <= 1.0)
-            readPos = (double) writeIndex;
+            moveReaderToLiveEdge();
+    }
+
+    /** Puts the reader on the write head. A release jump still fading in is
+        dropped: its reader is no nearer live than this, and finishing it
+        would move the reader on again, past the writer. Callers do this only
+        where the move is inaudible (silent, or already on the live audio). */
+    void moveReaderToLiveEdge() noexcept
+    {
+        readPos     = (double) writeIndex;
+        jump.active = false;
+        jump.x      = 0.0;
     }
 
     void advanceRamp() noexcept
@@ -511,11 +524,11 @@ private:
     Crossfade resync;
 
     // Release jump: on a Spin Up released mid-wind-down, blends the tape into
-    // a second reader `offset` samples ahead (at the live edge), then moves
-    // the reader there.
+    // a second reader that starts at the live edge and moves at the same
+    // speed, then moves the reader there.
     struct Jump : Crossfade
     {
-        double offset = 0.0;
+        double pos = 0.0;   // the second reader's position (never past the writer)
     };
     Jump jump;
     bool wasEngaged = false;   // engaged on the previous sample (release detection)
