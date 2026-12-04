@@ -22,7 +22,7 @@ the same pull request.
 | **Stop Time**  | How long the spin-**down** takes (1–5000 ms). Used while Sync is off. |
 | **Start Time** | How long the spin-**up** takes (1–5000 ms). Used while Sync is off. |
 | **Curve**    | Slowdown shape: `0` = linear, `1` = heavy exponential (fast drop, long linger). |
-| **Return**   | How the tape rejoins the live signal on release: **Snap** (instant rejoin from silence, faded in over 5 ms so it doesn't click) or **Spin Up** (turntable-style acceleration through the buffered audio, then a short crossfade back to the live signal). |
+| **Return**   | How the tape rejoins the live signal on release: **Snap** (instant rejoin from silence, faded in over 5 ms so it doesn't click) or **Spin Up** (turntable-style acceleration from the live signal that eases onto full speed, then a short equal-power crossfade that catches up with the live signal). |
 | **Sync**     | Off (default) = Stop and Start in ms. On = Stop and Start are note values at the host's tempo, so a stop lands on the beat at any tempo. |
 | **Stop Note**  | The spin-down as a note value, used while Sync is on: 1/32, 1/16T, 1/16, 1/8T, 1/16D, 1/8, 1/4T, 1/8D, **1/4** (default), 1/2T, 1/4D, 1/2, 1/2D, 1 Bar, 2 Bars. |
 | **Start Note** | The spin-up as a note value, used while Sync is on (same steps; default **1/8**). |

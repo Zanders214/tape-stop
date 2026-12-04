@@ -38,9 +38,15 @@
                   signal in over a few ms so it doesn't start with a click).
                   If released mid-fade while still audible, a short crossfade
                   to the live signal takes over instead.
-        SpinUp -> turntable style: the reader accelerates through the buffered
-                  audio at the ramped speed, and once back at full speed a short
-                  crossfade rejoins the live edge.
+        SpinUp -> turntable style: the reader accelerates at the ramped speed,
+                  easing into full speed, and then a short equal-power
+                  crossfade rejoins the live edge. Out of a full (silent) stop
+                  it starts from the live edge, so the spin-up plays what is
+                  playing now and the crossfade only has to skip the spin-up's
+                  own lag, not the whole time Stop was held. Released while
+                  still audibly winding down, it crossfades at once to a
+                  second reader at the live edge moving at the same speed, so
+                  the same holds without a break in the pitch.
 
     In both modes the reader never runs faster than unity: over-speed reading
     would replay the buffered audio pitched UP (chipmunk / squeal), which is
@@ -81,6 +87,7 @@ public:
                          std::vector<float> ((size_t) bufferSize, 0.0f));
 
         resync.inc = 1000.0 / (kResyncFadeMs * sr);
+        jump.inc   = resync.inc;
         fadeIn.inc = (float) (1000.0 / (kSnapFadeInMs * sr));
 
         reset();
@@ -109,6 +116,14 @@ public:
 
         resync.active = false;
         resync.x      = 0.0;
+        resync.updateGains();
+
+        jump.active = false;
+        jump.x      = 0.0;
+        jump.offset = 0.0;
+        jump.updateGains();
+
+        wasEngaged = false;
 
         fadeIn.level = 1.0f;
 
@@ -187,11 +202,17 @@ public:
 
             double readInc = speed;   // curve/ramp-driven base rate, in [0, 1]
 
+            const bool released = wasEngaged && ! engaged; // Stop let go on this sample
+            wasEngaged = engaged;
+
             if (! engaged && ! resync.active)
-                startReturn (gain, readInc);
+                startReturn (gain, readInc, released);
 
             if (resync.active)
                 advanceResync (readInc);
+
+            if (jump.active)
+                advanceJump();
 
             readPos += readInc;
             keepReaderInRange();
@@ -206,40 +227,71 @@ public:
     }
 
 private:
+    /** A fractional ring position, ready for linear interpolation. */
+    struct Tap
+    {
+        size_t a0, a1;
+        float  frac;
+
+        float read (const std::vector<float>& buf) const noexcept { return buf[a0] + frac * (buf[a1] - buf[a0]); }
+    };
+
+    Tap tapAt (double pos) const noexcept
+    {
+        const auto i0 = (long long) std::floor (pos);
+        return { (size_t) (i0 & mask), (size_t) ((i0 + 1) & mask), (float) (pos - (double) i0) };
+    }
+
     /** Writes the output for sample `s`: each channel read at the shared
         fractional position (linear interpolation), scaled by `gain`. */
     void readSample (juce::AudioBuffer<float>& buffer, int numCh, int s, long long w, float gain) const noexcept
     {
-        const auto  i0   = (long long) std::floor (readPos);
-        const auto  frac = (float) (readPos - (double) i0);
-        const auto  a0   = (size_t) (i0 & mask);
-        const auto  a1   = (size_t) ((i0 + 1) & mask);
+        const Tap tape = tapAt (readPos);
+
+        // While jumping, a second reader at the same speed starts from the
+        // live edge; it never reads past the sample just written.
+        const Tap ahead = tapAt (juce::jmin (readPos + jump.offset, (double) writeIndex));
 
         for (int ch = 0; ch < numCh; ++ch)
         {
             const auto& buf = channels[(size_t) ch];
-            const float v   = buf[a0] + frac * (buf[a1] - buf[a0]);
-            float out       = v * gain;
+            float v         = tape.read (buf);
+
+            if (jump.active)
+                v = v * jump.fromGain + ahead.read (buf) * jump.toGain;
+
+            float out = v * gain;
 
             // While resyncing, blend towards the live input (the sample just
             // written at w). The reader keeps advancing at <= unity speed
             // underneath, so nothing is ever replayed pitched up.
             if (resync.active)
-            {
-                const auto x = (float) resync.x;
-                out = out + x * (buf[(size_t) w] - out);
-            }
+                out = out * resync.fromGain + buf[(size_t) w] * resync.toGain;
 
             buffer.setSample (ch, s, out);
         }
     }
 
-    /** Stop is released and no resync is running: rejoin the live edge. */
-    void startReturn (float gain, double& readInc) noexcept
+    /** Stop is released and no resync is running: rejoin the live edge.
+        `released` is true only on the sample Stop was let go. */
+    void startReturn (float gain, double& readInc, bool released) noexcept
     {
         const double gap = (double) writeIndex - readPos; // samples behind live
 
-        if (returnMode == ReturnMode::Snap && gain <= kSnapSilenceGain)
+        if (returnMode == ReturnMode::SpinUp && gain <= kSnapSilenceGain)
+        {
+            // Spinning up out of a full (silent) stop: start from the live
+            // edge. The tape could resume where it stopped, but by now it is
+            // the whole hold (up to seconds) behind, and that much audio would
+            // have to be skipped when it rejoins live at full speed: an
+            // audible jump to different music. From the live edge the spin-up
+            // plays what is playing now, and only its own lag (the audio a
+            // sub-unity speed falls behind by) is left to close at the end.
+            // The output is silent here, so the move is inaudible.
+            readPos = (double) writeIndex;
+            readInc = 0.0;
+        }
+        else if (returnMode == ReturnMode::Snap && gain <= kSnapSilenceGain)
         {
             // Fully (or near) stopped: output is silent, so we can jump
             // straight to the live edge and resume at full speed. The live
@@ -254,7 +306,23 @@ private:
             cache.gain  = 1.0f;   // resumes at unity...
             fadeIn.level = 0.0f;  // ...from silence
         }
-        else if (gap > 1.0 && (returnMode == ReturnMode::Snap || phase <= 0.0))
+        else if (returnMode == ReturnMode::SpinUp && released && ! jump.active && phase > 0.0
+                 && gap > kJumpMinGapMs * 0.001 * sr)
+        {
+            // Spin Up released while the tape is still audibly winding
+            // down: it can't be moved silently, and left where it is, the
+            // whole lag would be skipped at full speed. Instead, crossfade
+            // now from the tape to a second reader at the live edge, both at
+            // the same speed, so the pitch carries on unbroken through the
+            // fade. The spin-up then plays what is playing now, as it does
+            // out of a full stop.
+            jump.active     = true;
+            jump.x          = 0.0;
+            jump.equalPower = true;  // over kJumpMinGapMs apart: different audio
+            jump.offset     = gap - readInc; // lands on the next sample written
+            jump.updateGains();
+        }
+        else if (gap > 1.0 && ! jump.active && (returnMode == ReturnMode::Snap || phase <= 0.0))
         {
             // Snap-released-while-audible, or SpinUp back at full speed
             // with lag left over: crossfade to the live edge. Reading
@@ -263,6 +331,13 @@ private:
             // is closed by the fade instead of by over-speed reading.
             resync.active = true;
             resync.x      = 0.0;
+
+            // More than a few ms apart, the tape and the live signal are
+            // different audio, and a linear crossfade of two unrelated
+            // signals dips ~3 dB in the middle (heard as a gap or a bump).
+            // Equal-power keeps the level steady. Only when they are nearly
+            // the same audio (a tiny lag) does a linear fade sum correctly.
+            resync.equalPower = gap > kCorrelatedGapMs * 0.001 * sr;
         }
     }
 
@@ -273,6 +348,7 @@ private:
         // onto the tape reader, so a stop can interrupt a resume without
         // any discontinuity.
         resync.x += engaged ? -resync.inc : resync.inc;
+        resync.updateGains();
 
         if (resync.x >= 1.0)
         {
@@ -291,6 +367,23 @@ private:
         {
             resync.active = false;
             resync.x      = 0.0;
+        }
+    }
+
+    /** Moves the release jump on by one sample. It runs to the end even if
+        Stop is engaged again: both readers move at the same speed, so the
+        stop simply carries on from the live-edge reader. */
+    void advanceJump() noexcept
+    {
+        jump.x += jump.inc;
+        jump.updateGains();
+
+        if (jump.x >= 1.0)
+        {
+            readPos    += jump.offset;
+            jump.active = false;
+            jump.x      = 0.0;
+            jump.offset = 0.0;
         }
     }
 
@@ -326,8 +419,16 @@ private:
         }
         else if (phase > target)
         {
-            const double inc = 1000.0 / (startMs * sr);  // 1 -> 0 over startMs
-            phase = juce::jmax (target, phase - inc);
+            // 1 -> 0 over startMs, easing into full speed instead of hitting
+            // it at the steepest point of the curve (which sounds like the
+            // tape suddenly locking to speed). Over the last kLandShare of the
+            // ramp, the phase slows as sqrt(phase), so the speed settles onto
+            // unity with zero slope. The landing takes twice as long as a
+            // straight ramp would; the rest runs (1 + kLandShare) times faster
+            // so the whole spin-up still takes startMs.
+            const double inc  = (1.0 + kLandShare) * 1000.0 / (startMs * sr);
+            const double step = phase < kLandShare ? inc * std::sqrt (phase / kLandShare) : inc;
+            phase = juce::jmax (target, phase - step);
         }
 
         // speed (and the gain derived from it) is a pure function of (phase, curve).
@@ -345,7 +446,10 @@ private:
 
     static constexpr double kCurveExp     = 4.0;     // curve=1 -> exponent 5
     static constexpr double kFadeStart    = 0.05;    // fade to silence below 5% speed
-    static constexpr double kResyncFadeMs = 30.0;    // crossfade length when rejoining live
+    static constexpr double kResyncFadeMs = 50.0;    // crossfade length when rejoining live
+    static constexpr double kCorrelatedGapMs = 1.0;  // below this lag the tape is ~the live audio
+    static constexpr double kJumpMinGapMs = 50.0;    // a smaller lag is left for the final crossfade
+    static constexpr double kLandShare    = 0.08;    // share of the spin-up ramp that eases into unity
     static constexpr double kSnapFadeInMs = 5.0;     // fade-in when Snap rejoins from silence
     static constexpr float  kSnapSilenceGain = 1.0e-3f; // "silent enough" to jump in Snap mode
 
@@ -373,15 +477,48 @@ private:
     };
     SpeedCache cache;
 
-    // Resync crossfade: blends the (lagging) tape reader into the live input on
-    // release, then locks the reader to the write head. 0 = all tape, 1 = all live.
-    struct Resync
+    // A crossfade from one source (0) to another (1).
+    struct Crossfade
     {
-        bool   active = false;
-        double x      = 0.0;
-        double inc    = 1000.0 / (kResyncFadeMs * 44100.0); // per-sample step
+        bool   active     = false;
+        bool   equalPower = true;  // false: linear, for two sources that are nearly the same audio
+        double x          = 0.0;
+        double inc        = 1000.0 / (kResyncFadeMs * 44100.0); // per-sample step
+        float  fromGain   = 1.0f;  // gains for the current x
+        float  toGain     = 0.0f;
+
+        void updateGains() noexcept
+        {
+            const double t = juce::jlimit (0.0, 1.0, x);
+
+            if (equalPower)
+            {
+                const double angle = t * juce::MathConstants<double>::halfPi;
+                fromGain = (float) std::cos (angle);
+                toGain   = (float) std::sin (angle);
+            }
+            else
+            {
+                fromGain = (float) (1.0 - t);
+                toGain   = (float) t;
+            }
+        }
     };
-    Resync resync;
+
+    // Resync: blends the (lagging) tape reader into the live input once back
+    // at full speed (or on a Snap released while audible), then locks the
+    // reader to the write head.
+    Crossfade resync;
+
+    // Release jump: on a Spin Up released mid-wind-down, blends the tape into
+    // a second reader `offset` samples ahead (at the live edge), then moves
+    // the reader there.
+    struct Jump : Crossfade
+    {
+        double offset = 0.0;
+    };
+    Jump jump;
+    bool wasEngaged = false;   // engaged on the previous sample (release detection)
 
     // Fade-in of the output after Snap jumps to the live edge from silence.
     struct FadeIn
