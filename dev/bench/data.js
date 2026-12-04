@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796342714720,
+  "lastUpdate": 1796343634618,
   "repoUrl": "https://github.com/ZandersAudio/tape-stop",
   "entries": {
     "Tape Stop DSP": [
@@ -969,6 +969,45 @@ window.BENCHMARK_DATA = {
           {
             "name": "processBlock (running)",
             "value": 2962.098,
+            "unit": "ns/block"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "152227414+Zanders214@users.noreply.github.com",
+            "name": "Dennis Zanders",
+            "username": "Zanders214"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "6abc950823986a8dd24ddfced3aff89d08a1e7e7",
+          "message": "Merge pull request #34 from ZandersAudio/claude/tape-stop-restart-glitch-f64987\n\nSmooth the end of a Spin Up restart",
+          "timestamp": "2026-12-04T01:13:59+01:00",
+          "tree_id": "28ab5366ca62eaecc31104439036a87666115355",
+          "url": "https://github.com/ZandersAudio/tape-stop/commit/6abc950823986a8dd24ddfced3aff89d08a1e7e7"
+        },
+        "date": 1796343634335,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 4222.663,
+            "unit": "ns/block"
+          },
+          {
+            "name": "DSP load @48k/512",
+            "value": 0.04,
+            "unit": "%"
+          },
+          {
+            "name": "processBlock (running)",
+            "value": 4881.678,
             "unit": "ns/block"
           }
         ]
