@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796320837585,
+  "lastUpdate": 1796342714720,
   "repoUrl": "https://github.com/ZandersAudio/tape-stop",
   "entries": {
     "Tape Stop DSP": [
@@ -930,6 +930,45 @@ window.BENCHMARK_DATA = {
           {
             "name": "processBlock (running)",
             "value": 2910.392,
+            "unit": "ns/block"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "152227414+Zanders214@users.noreply.github.com",
+            "name": "Dennis Zanders",
+            "username": "Zanders214"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "9a775401a387882861d893d9e95dd021a48f2107",
+          "message": "Merge pull request #31 from ZandersAudio/claude/magical-hawking-2b8aca\n\nAdd tempo sync: Stop and Start in note values",
+          "timestamp": "2026-12-04T00:59:22+01:00",
+          "tree_id": "54fdf9f7da4393fe6628832e33717c6fc685da2a",
+          "url": "https://github.com/ZandersAudio/tape-stop/commit/9a775401a387882861d893d9e95dd021a48f2107"
+        },
+        "date": 1796342714218,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "processBlock",
+            "value": 2609.877,
+            "unit": "ns/block"
+          },
+          {
+            "name": "DSP load @48k/512",
+            "value": 0.024,
+            "unit": "%"
+          },
+          {
+            "name": "processBlock (running)",
+            "value": 2962.098,
             "unit": "ns/block"
           }
         ]
