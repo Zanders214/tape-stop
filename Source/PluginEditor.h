@@ -29,31 +29,61 @@ private:
 };
 
 /**
-    The Return switch: two black keys, SPIN UP and SNAP, the active one
-    latched with its lamp lit. It fronts the `returnMode` choice parameter:
-    toggle-on == Snap (choice index 1), toggle-off == Spin Up (index 0); a
-    ButtonAttachment maps the bool toggle to the parameter's 0/1 values.
+    Two black keys side by side, the active one latched with its lamp lit, in
+    front of a two-way parameter (a bool, or a two-item choice): toggle-off is
+    the left key, toggle-on the right one, and a ButtonAttachment maps the
+    toggle to the parameter's 0/1 values. Draws at whatever size it is given
+    (18 px keys plus room for their shadow at 1x).
 */
-class ReturnToggle : public juce::Button
+class KeyPair : public juce::Button
 {
 public:
-    ReturnToggle() : juce::Button ("Return")
+    KeyPair (const juce::String& name, const char* offLegend, const char* onLegend, const juce::String& tip)
+        : juce::Button (name), legends {{ offLegend, onLegend }}
     {
         setClickingTogglesState (true);
-        juce::Button::setTooltip ("How the tape comes back: spin up through the buffered audio, or snap straight to live.");
+        juce::Button::setTooltip (tip);
     }
 
     void paintButton (juce::Graphics&, bool shouldDrawHighlighted, bool shouldDrawDown) override;
 
 private:
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ReturnToggle)
+    std::array<const char*, 2> legends;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KeyPair)
+};
+
+/**
+    The Return switch: SPIN UP and SNAP, fronting the `returnMode` choice
+    parameter (toggle-on == Snap, choice index 1).
+*/
+class ReturnToggle : public KeyPair
+{
+public:
+    ReturnToggle()
+        : KeyPair ("Return", "SPIN UP", "SNAP",
+                   "How the tape comes back: spin up through the buffered audio, or snap straight to live.") {}
+};
+
+/**
+    The Time switch: MS and SYNC, fronting the `sync` parameter. With SYNC
+    latched the Stop and Start faders step through note values.
+*/
+class SyncToggle : public KeyPair
+{
+public:
+    SyncToggle()
+        : KeyPair ("Sync", "MS", "SYNC",
+                   "Stop and Start in milliseconds, or in note values at the host's tempo.") {}
 };
 
 /**
     Tape Stop in the Zanders rack look (Zanders Plugins Designs): a brushed
     faceplate with the preset window in its header, a reel-to-reel transport
     window whose reels spin and slow with the tape, an LED strip for speed / brake / return, the STOP key, the Return
-    keys, the slowdown curve as an LED meter, and three faders. Light, dark or
+    keys, the slowdown curve as an LED meter, the Time keys (MS / SYNC) and
+    three faders. With SYNC latched the Stop and Start faders are swapped for
+    ones that step through note values. Light, dark or
     Auto, shared with every Zanders plug-in. A 60 Hz timer polls the engine's
     speed / phase and advances the reels.
 */
@@ -75,6 +105,13 @@ public:
 private:
     using APVTS = juce::AudioProcessorValueTreeState;
 
+    // A row with its legend at the left and a pair of keys at the right.
+    struct KeyRow
+    {
+        juce::Rectangle<float> label;
+        juce::Rectangle<float> keys;
+    };
+
     // Every part's rectangle for one frame, in pixels.
     struct Layout
     {
@@ -89,12 +126,12 @@ private:
         float guideDx    = 0.0f;                // each guide post from the window's centre
         juce::Rectangle<float> strip;
         juce::Rectangle<float> stopKey;
-        juce::Rectangle<float> returnLabel;
-        juce::Rectangle<float> returnKeys;
+        KeyRow returnRow;
         juce::Rectangle<float> meterLabel;
         juce::Rectangle<float> meter;
         juce::Rectangle<float> meterAxis;
         float dividerY = 0.0f;
+        KeyRow syncRow;                         // on the divider
         std::array<juce::Rectangle<float>, 3> faderLabel;
         std::array<juce::Rectangle<float>, 3> faderTrack;
     };
@@ -113,6 +150,10 @@ private:
     void drawMeter     (juce::Graphics&, const Zanders::Theme&, float curve, float phase) const;
     void drawMeterAxis (juce::Graphics&, const Zanders::Theme&) const;
     void drawFaderLabels (juce::Graphics&, const Zanders::Theme&) const;
+    void drawSyncRow     (juce::Graphics&, const Zanders::Theme&) const;
+
+    /** Shows the note-value faders (Sync on) or the ms ones in their place. */
+    void showSyncedFaders (bool synced);
 
     TapeStopAudioProcessor& processorRef;
 
@@ -125,15 +166,27 @@ private:
     Zanders::PresetWindow presetWindow { processorRef.getPresets(), designWidth };
     StopButton   stopButton;
     ReturnToggle returnToggle;
+    SyncToggle   syncToggle;
     juce::Slider stopTimeSlider;
     juce::Slider startTimeSlider;
+    juce::Slider stopNoteSlider;
+    juce::Slider startNoteSlider;
     juce::Slider curveSlider;
+    bool         synced = false;   // which pair of Stop / Start faders is showing
 
-    std::unique_ptr<APVTS::ButtonAttachment> stopAttachment;
-    std::unique_ptr<APVTS::ButtonAttachment> returnAttachment;
-    std::unique_ptr<APVTS::SliderAttachment> stopTimeAttachment;
-    std::unique_ptr<APVTS::SliderAttachment> startTimeAttachment;
-    std::unique_ptr<APVTS::SliderAttachment> curveAttachment;
+    // What ties each key and fader to its parameter.
+    struct Attachments
+    {
+        std::unique_ptr<APVTS::ButtonAttachment> stop;
+        std::unique_ptr<APVTS::ButtonAttachment> returnMode;
+        std::unique_ptr<APVTS::ButtonAttachment> sync;
+        std::unique_ptr<APVTS::SliderAttachment> stopTime;
+        std::unique_ptr<APVTS::SliderAttachment> startTime;
+        std::unique_ptr<APVTS::SliderAttachment> stopNote;
+        std::unique_ptr<APVTS::SliderAttachment> startNote;
+        std::unique_ptr<APVTS::SliderAttachment> curve;
+    };
+    Attachments attachments;
 
     // Animation state.
     std::array<double, 2> reelAngleDeg {};   // [0] supply, [1] take-up

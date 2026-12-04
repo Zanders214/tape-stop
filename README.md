@@ -19,10 +19,34 @@ the same pull request.
 | Control      | What it does                                                        |
 |--------------|---------------------------------------------------------------------|
 | **Stop**     | Automatable on/off toggle. On = wind down, Off = spin back up. Draw it as automation in Ableton to trigger the effect. |
-| **Stop Time**  | How long the spin-**down** takes (1–5000 ms).                     |
-| **Start Time** | How long the spin-**up** takes (1–5000 ms).                      |
+| **Stop Time**  | How long the spin-**down** takes (1–5000 ms). Used while Sync is off. |
+| **Start Time** | How long the spin-**up** takes (1–5000 ms). Used while Sync is off. |
 | **Curve**    | Slowdown shape: `0` = linear, `1` = heavy exponential (fast drop, long linger). |
-| **Return**   | How the tape rejoins the live signal on release: **Snap** (instant rejoin from silence, faded in over 5 ms so it doesn't click) or **Spin Up** (turntable-style acceleration through the buffered audio, then a short crossfade back to the live signal). |
+| **Return**   | How the tape rejoins the live signal on release: **Snap** (instant rejoin from silence, faded in over 5 ms so it doesn't click) or **Spin Up** (turntable-style acceleration from the live signal that eases onto full speed, then a short equal-power crossfade that catches up with the live signal). |
+| **Sync**     | Off (default) = Stop and Start in ms. On = Stop and Start are note values at the host's tempo, so a stop lands on the beat at any tempo. |
+| **Stop Note**  | The spin-down as a note value, used while Sync is on: 1/32, 1/16T, 1/16, 1/8T, 1/16D, 1/8, 1/4T, 1/8D, **1/4** (default), 1/2T, 1/4D, 1/2, 1/2D, 1 Bar, 2 Bars. |
+| **Start Note** | The spin-up as a note value, used while Sync is on (same steps; default **1/8**). |
+
+### Tempo sync
+
+With **Sync** on, Tape Stop reads the host's tempo and time signature every
+block and turns the note value into milliseconds: 1/4 is one beat (500 ms at
+120 bpm), D is dotted (× 1.5), T is a triplet (× 2/3), and a bar is as long as
+the time signature makes it (four beats in 4/4, three in 3/4 or 6/8). A tempo
+change part-way through a stop changes its rate from the next block. A host
+that reports no tempo counts as **120 bpm, 4/4**.
+
+A synced time is held to **5 s**, the most the ring buffer is sized for (as for
+the ms faders): two bars fit from 96 bpm up in 4/4, one bar from 48 bpm. The
+**BRK** and **RET** lights show the time each note comes to, so a held one
+reads 5.00 s. Raising the limit instead would have doubled the buffer (to about
+8 MB per instance at 48 kHz stereo, 32 MB at 192 kHz) for tempos few songs use.
+
+Sync, Stop Note and Start Note are separate parameters rather than a second
+meaning for the ms faders, so a host's automation lane always reads in its own
+unit, presets keep both settings, and switching Sync off brings the ms times
+back as they were. Presets and projects from before Sync load with it off and
+sound the same.
 
 ## User interface
 
@@ -32,8 +56,9 @@ screws and engraved legends. Top to bottom: the wordmark, the preset window and 
 **Light / Dark / Auto** theme switch; a reel-to-reel transport window (a full supply reel, a part-filled take-up reel, the tape running over two guides and the head) whose reels spin and slow with the
 tape; an LED strip (**SPD** green = tape speed, **BRK** red = stopping, **RET** blue =
 spinning back up); the latching **STOP** key; the **Return** keys (Spin Up / Snap);
-the **wind-down** curve as a segmented LED meter lit up to where the tape is; and
-**Stop / Start / Curve** faders. Auto follows the computer's dark-mode setting; the
+the **wind-down** curve as a segmented LED meter lit up to where the tape is; the
+**Time** keys (MS / Sync); and **Stop / Start / Curve** faders. With Sync on, the Stop
+and Start faders snap to note values and read "1/4", "1 BAR" and so on. Auto follows the computer's dark-mode setting; the
 choice is saved once per user and shared by every Zanders plugin.
 
 Everything is drawn with native JUCE (`paint()` + a custom `LookAndFeel`). The
@@ -52,14 +77,18 @@ you can audition; a double-click loads it and closes the panel; **↑ / ↓** st
 **SAVE AS · UPDATE · DELETE** for the preset in use and **IMPORT · EXPORT · FOLDER**
 for files.
 
-A preset holds the sound: **Stop Time, Start Time, Curve** and **Return**. The STOP
+A preset holds the sound: **Stop Time, Start Time, Curve, Return, Sync, Stop Note**
+and **Start Note** (one from before Sync loads with it off). The STOP
 key is the performance, so loading a preset never engages or releases it. Presets
 are `.tapestop` files in `~/Library/Audio/Presets/Zanders/TapeStop` on macOS
 (`%APPDATA%\Zanders\TapeStop\Presets` on Windows); the name of the one in use is
 saved with the DAW project. **Init** returns every setting to its default.
 
-Tape Stop comes with six factory presets, written into the folder the first time
-the presets are opened (one you delete stays deleted):
+Tape Stop comes with eight factory presets, written into the folder the first time
+the presets are opened. Each is offered once: one you delete stays deleted, and one
+added in a later version (Beat Stop and Bar Drop, for anyone who had Tape Stop
+before tempo sync) arrives the first time the new version opens its presets. A
+hidden `.factory-presets` file in the folder lists the ones offered.
 
 | Preset | Stop | Start | Curve | Return | For |
 |---|---|---|---|---|---|
@@ -69,6 +98,8 @@ the presets are opened (one you delete stays deleted):
 | **Long Wind-Down** | 4.00 s | 2.00 s | 0.30 | Spin Up | Breakdowns and endings |
 | **Stutter Stop** | 60 ms | 40 ms | 0.00 | Snap | Rhythmic stutters and glitches |
 | **Lazy Restart** | 350 ms | 1.50 s | 0.60 | Spin Up | A normal stop, then a slow climb back to speed |
+| **Beat Stop** | 1/4 (synced) | 1/8 (synced) | 0.45 | Spin Up | A beat to stop, half a beat back, in time at any tempo |
+| **Bar Drop** | 1 bar (synced) | — | 0.70 | Snap | Pressed on a downbeat, lands on the next one |
 
 The preset code (`PresetManager`, `PresetWindow`, `PresetsPanel`) lives in the
 shared [`Source/Zanders/`](Source/Zanders/) module; Tape Stop's factory set and

@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "TapeStopEngine.h"
+#include "TempoSync.h"
 #include "Zanders/ZandersPresetManager.h"
 
 /**
@@ -10,8 +11,14 @@
     Thin host wrapper around TapeStopEngine. Owns the parameter tree (APVTS) and
     feeds the engine each block; the real DSP lives in TapeStopEngine.h. Its
     presets (Zanders::PresetManager) are .tapestop files holding Stop Time,
-    Start Time, Curve and Return; the STOP key is the performance and stays
-    out of them.
+    Start Time, Curve, Return, Sync and the Stop / Start note values; the STOP
+    key is the performance and stays out of them.
+
+    With Sync on, the Stop and Start times come from the note values (see
+    TempoSync.h) at the host's tempo, read each block, instead of from the ms
+    parameters. Each parameter keeps one meaning, so automation lanes and
+    presets read the same either way, and switching Sync off brings back the
+    ms times as they were.
 */
 class TapeStopAudioProcessor : public juce::AudioProcessor
 {
@@ -68,8 +75,18 @@ public:
     float getSpeed() const noexcept { return engine.getSpeed(); }
     float getPhase() const noexcept { return engine.getPhase(); }
 
+    // The Stop and Start times the engine was last given, in ms: the ms
+    // parameters, or with Sync on the note values at the host's tempo.
+    float getStopTimeMs()  const noexcept { return stopTimeMsInUse.load(); }
+    float getStartTimeMs() const noexcept { return startTimeMsInUse.load(); }
+
+    /** The tempo and time signature a play head reports, with TempoSync's
+        fallbacks (120 bpm, 4/4) for whatever it doesn't, or if there's none. */
+    static TempoSync::Tempo tempoFrom (const juce::AudioPlayHead* host);
+
     // The longest spin-down and spin-up, in seconds (the Stop Time and Start
-    // Time ranges). Together they bound the ring-buffer size.
+    // Time ranges). Together they bound the ring-buffer size. A synced time
+    // longer than this (two bars below 96 bpm in 4/4) is held to it.
     static constexpr double maxStopTimeSeconds  = 5.0;
     static constexpr double maxStartTimeSeconds = 5.0;
 
@@ -86,6 +103,12 @@ private:
     std::atomic<float>* startTimeParam  = nullptr;
     std::atomic<float>* curveParam      = nullptr;
     std::atomic<float>* returnModeParam = nullptr;
+    std::atomic<float>* syncParam       = nullptr;
+    std::atomic<float>* stopNoteParam   = nullptr;
+    std::atomic<float>* startNoteParam  = nullptr;
+
+    std::atomic<float> stopTimeMsInUse  { 500.0f };
+    std::atomic<float> startTimeMsInUse { 300.0f };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TapeStopAudioProcessor)
 };

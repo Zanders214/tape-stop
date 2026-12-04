@@ -510,6 +510,219 @@ void testNonFiniteSettingsIgnored()
     check (allFinite, "the output stays finite through a stop and start");
     check (measureImpulseDelay (engine, (int) (sr * 0.5)) == 0, "and returns to transparent passthrough");
 }
+// ---- Test 13: Spin Up out of a full stop plays what is playing now. ---------
+// Regression for the glitch at the end of a spin-up: the tape used to resume
+// from where it stopped, so by full speed it was the whole hold (seconds)
+// behind, and rejoining live skipped all of that in one crossfade, an audible
+// jump to different music. Silence before the release and a tone after it
+// show which audio the spin-up plays: the held silence (old) or the tone.
+void testSpinUpPlaysCurrentAudio()
+{
+    std::printf ("Spin Up plays the current audio:\n");
+    constexpr double sr      = 48000.0;
+    constexpr float  startMs = 450.0f;
+
+    TapeStopEngine engine;
+    engine.prepare (sr, 1, 5.0, 5.0);
+    engine.setTimes (650.0f, startMs);
+    engine.setCurve (0.45f);
+    engine.setReturnMode (TapeStopEngine::ReturnMode::SpinUp);
+
+    juce::AudioBuffer<float> held (1, (int) (sr * 2.0));
+    held.clear();
+    engine.setStopEngaged (true);
+    engine.process (held);
+
+    engine.setStopEngaged (false);
+    auto buf = makeSine (sr, 440.0, (int) (sr * startMs / 1000.0));
+    engine.process (buf);
+
+    // The second half of the spin-up: the tone, slowed but clearly there.
+    const int half = buf.getNumSamples() / 2;
+    const float rms = buf.getRMSLevel (0, half, buf.getNumSamples() - half);
+    check (rms > 0.1f, "the tone that is playing now is heard rising (rms " + std::to_string (rms) + ")");
+}
+
+// ---- Test 13b: ...also when released mid-wind-down. -------------------------
+// Released while the tape is still audibly slowing, it can't be moved
+// silently; it used to play the old audio all the way up and skip it all at
+// full speed. Now it crossfades to the live edge at once, at the same speed.
+void testSpinUpMidWindDownPlaysCurrentAudio()
+{
+    std::printf ("Spin Up released mid-wind-down plays the current audio:\n");
+    constexpr double sr      = 48000.0;
+    constexpr float  startMs = 2000.0f;
+
+    TapeStopEngine engine;
+    engine.prepare (sr, 1, 5.0, 5.0);
+    engine.setTimes (4000.0f, startMs);
+    engine.setCurve (0.3f);
+    engine.setReturnMode (TapeStopEngine::ReturnMode::SpinUp);
+
+    // 3 s into a 4 s stop: still audible, ~1.5 s behind.
+    juce::AudioBuffer<float> held (1, (int) (sr * 3.0));
+    held.clear();
+    engine.setStopEngaged (true);
+    engine.process (held);
+
+    engine.setStopEngaged (false);
+    auto buf = makeSine (sr, 440.0, (int) (sr * 1.5)); // the spin-up takes ~1.5 s from here
+    engine.process (buf);
+
+    const int half = buf.getNumSamples() / 2;
+    const float rms = buf.getRMSLevel (0, half, buf.getNumSamples() - half);
+    check (rms > 0.1f, "the tone that is playing now is heard rising (rms " + std::to_string (rms) + ")");
+
+    // The jump is a crossfade, not a step: the first 100 ms move no faster
+    // than a 440 Hz tone at full level (0.058 per sample).
+    float worstStep = 0.0f;
+    for (int i = 1; i < (int) (sr * 0.1); ++i)
+        worstStep = juce::jmax (worstStep, std::abs (buf.getSample (0, i) - buf.getSample (0, i - 1)));
+    check (worstStep < 0.06f, "and the jump has no step (largest " + std::to_string (worstStep) + " per sample)");
+
+    runTone (engine, sr, 1.0);
+    const int delay = measureImpulseDelay (engine, (int) (sr * 1.0));
+    check (delay >= 0 && delay <= 8, "and it returns to live (delay " + std::to_string (delay) + ")");
+}
+
+// ---- Test 13c: a stop and release during the release jump. ------------------
+// Regression: re-engaging during the jump's 50 ms crossfade and releasing
+// again from silence moved the reader to the live edge but left the jump's
+// offset pending; when the jump finished it pushed the reader ~2,500 samples
+// ahead of the writer, onto stale audio (silence here, on a steady tone).
+void testStopAndReleaseDuringJump()
+{
+    std::printf ("Stop and release during the release jump:\n");
+    constexpr double sr = 48000.0;
+
+    TapeStopEngine engine;
+    engine.prepare (sr, 1, 5.0, 5.0);
+    engine.setTimes (100.0f, 100.0f);
+    engine.setCurve (1.0f);
+    engine.setReturnMode (TapeStopEngine::ReturnMode::SpinUp);
+
+    const int nRun = (int) (sr * 0.2), nHold = (int) (sr * 0.08), nRel = (int) (sr * 0.002);
+    const int nReStop = (int) (sr * 0.025), nAfter = (int) (sr * 1.0);
+    auto full = makeSine (sr, 440.0, nRun + nHold + nRel + nReStop + nAfter);
+    float* d  = full.getWritePointer (0);
+    int pos   = 0;
+    auto run  = [&] (bool engaged, int len)
+    {
+        engine.setStopEngaged (engaged);
+        float* ptr = d + pos;
+        juce::AudioBuffer<float> slice (&ptr, 1, len);
+        engine.process (slice);
+        pos += len;
+    };
+    run (false, nRun);
+    run (true,  nHold);   // still audibly slowing: releasing starts a jump
+    run (false, nRel);
+    run (true,  nReStop); // stop again mid-jump, down to silence
+    const int released = pos;
+    run (false, nAfter);  // release from silence
+
+    // 30-60 ms into the spin-up the tone is clearly audible, rising. Ahead of
+    // the writer it read the ring's stale (here: never written) contents.
+    const float rms = full.getRMSLevel (0, released + (int) (sr * 0.03), (int) (sr * 0.03));
+    check (rms > 0.1f, "the spin-up plays the tone (rms " + std::to_string (rms) + ")");
+
+    // Past the spin-up and the rejoin, it must be exactly the live tone again.
+    const auto in = makeSine (sr, 440.0, full.getNumSamples());
+    float maxDiff = 0.0f;
+    for (int i = full.getNumSamples() - (int) (sr * 0.5); i < full.getNumSamples(); ++i)
+        maxDiff = juce::jmax (maxDiff, std::abs (d[i] - in.getSample (0, i)));
+    check (maxDiff < 1.0e-4f, "it returns to the live tone (maxDiff " + std::to_string (maxDiff) + ")");
+}
+
+// ---- Test 14: the spin-up eases onto full speed. ----------------------------
+// The curve used to reach unity at its steepest point, so the tape sounded as
+// if it suddenly locked to speed. Over the last 5 ms the speed must barely
+// move, while on average it rises 1 / startMs per ms.
+void testSpinUpEasesOntoFullSpeed()
+{
+    std::printf ("Spin Up eases onto full speed:\n");
+    constexpr double sr      = 48000.0;
+    constexpr float  startMs = 450.0f;
+    constexpr int    block   = 48; // 1 ms
+
+    TapeStopEngine engine;
+    engine.prepare (sr, 1, 5.0, 5.0);
+    engine.setTimes (650.0f, startMs);
+    engine.setCurve (0.45f);
+    engine.setReturnMode (TapeStopEngine::ReturnMode::SpinUp);
+
+    engine.setStopEngaged (true);
+    runTone (engine, sr, 1.0);
+    engine.setStopEngaged (false);
+
+    std::vector<float> speeds;
+    for (int i = 0; i < (int) startMs + 50; ++i)
+    {
+        auto buf = makeSine (sr, 220.0, block);
+        engine.process (buf);
+        speeds.push_back (engine.getSpeed());
+    }
+
+    size_t unity = 0;
+    while (unity < speeds.size() && speeds[unity] < 1.0f)
+        ++unity;
+
+    float worstRise = 0.0f;
+    for (size_t i = unity >= 5 ? unity - 5 : 1; i <= unity && i < speeds.size(); ++i)
+        worstRise = juce::jmax (worstRise, speeds[i] - speeds[i - 1]);
+
+    const float averageRise = 1.0f / startMs;
+    check (unity < speeds.size() && worstRise < 0.5f * averageRise,
+           "the last 5 ms rise at most " + std::to_string (worstRise) + " per ms, under half the average "
+               + std::to_string (averageRise));
+}
+
+// ---- Test 15: rejoining live keeps the level steady. ------------------------
+// The tape and the live signal are different audio by then, and a linear
+// crossfade of two unrelated signals dips ~3 dB in the middle.
+void testRejoinKeepsLevel()
+{
+    std::printf ("Rejoining live keeps the level:\n");
+    constexpr double sr = 48000.0;
+
+    TapeStopEngine engine;
+    engine.prepare (sr, 1, 5.0, 5.0);
+    engine.setTimes (650.0f, 450.0f);
+    engine.setCurve (0.45f);
+    engine.setReturnMode (TapeStopEngine::ReturnMode::SpinUp);
+
+    // A rising chirp (100 Hz + 2 kHz per second) at a steady level: by the
+    // rejoin the tape lags by ~300 ms, so it plays ~600 Hz below the live
+    // signal, two unrelated tones whose levels add as powers.
+    const int nHold  = (int) (sr * 1.0);
+    const int nSpin  = (int) (sr * 0.45); // to the end of the spin-up
+    const int nAfter = (int) (sr * 0.2);  // well past the crossfade
+    juce::AudioBuffer<float> full (1, nHold + nSpin + nAfter);
+    for (int i = 0; i < full.getNumSamples(); ++i)
+    {
+        const double t = i / sr;
+        full.setSample (0, i, (float) std::sin (juce::MathConstants<double>::twoPi * (100.0 * t + 1000.0 * t * t)));
+    }
+    float* d = full.getWritePointer (0);
+    auto processSlice = [&] (int start, int len)
+    {
+        float* ptr = d + start;
+        juce::AudioBuffer<float> slice (&ptr, 1, len);
+        engine.process (slice);
+    };
+    engine.setStopEngaged (true);  processSlice (0, nHold);
+    engine.setStopEngaged (false); processSlice (nHold, nSpin + nAfter);
+
+    const int after  = nHold + nSpin;
+    const int win    = (int) (sr * 0.01);
+    const float live = full.getRMSLevel (0, full.getNumSamples() - (int) (sr * 0.05), (int) (sr * 0.05));
+    float lowest     = live;
+    for (int start = after; start + win <= after + (int) (sr * 0.08); start += win / 4)
+        lowest = juce::jmin (lowest, full.getRMSLevel (0, start, win));
+
+    check (lowest > 0.85f * live, "the crossfade never dips below 85% of the live level (lowest "
+                                      + std::to_string (lowest / live) + ")");
+}
 } // namespace
 
 int main()
@@ -529,6 +742,11 @@ int main()
     testSpinUpAfterLongHold();
     testSnapFadesInFromSilence();
     testNonFiniteSettingsIgnored();
+    testSpinUpPlaysCurrentAudio();
+    testSpinUpMidWindDownPlaysCurrentAudio();
+    testStopAndReleaseDuringJump();
+    testSpinUpEasesOntoFullSpeed();
+    testRejoinKeepsLevel();
 
     std::printf ("=========================\n%s\n",
                  failures == 0 ? "ALL TESTS PASSED" : "TESTS FAILED");

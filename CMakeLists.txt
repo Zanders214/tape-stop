@@ -9,7 +9,7 @@ if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "Minimum macOS version" FORCE)
 endif()
 
-project(TapeStop VERSION 0.2.1 LANGUAGES C CXX)
+project(TapeStop VERSION 0.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -169,6 +169,15 @@ if(TAPESTOP_BUILD_TESTS)
     endif()
 
     add_test(NAME TapeStopEngine COMMAND TapeStopTests)
+
+    # The tempo-sync note values and their length in ms: plain C++, no JUCE.
+    add_executable(TapeStopSyncTests Tests/TempoSyncTests.cpp)
+    target_include_directories(TapeStopSyncTests PRIVATE Source)
+    if(TAPESTOP_ENABLE_COVERAGE)                         # TempoSync.h counts towards coverage too
+        target_compile_options(TapeStopSyncTests PRIVATE --coverage -O0 -g)
+        target_link_options(TapeStopSyncTests PRIVATE --coverage)
+    endif()
+    add_test(NAME TempoSync COMMAND TapeStopSyncTests)
 
     # The presets: the real processor's PresetManager in a temporary folder,
     # and the editor's preset window and panel driven headlessly. Built from the
